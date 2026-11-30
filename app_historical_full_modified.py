@@ -11832,47 +11832,58 @@ def graduates_render_section_header(title, subtitle=""):
 def graduates_all_questions_page(data, question_columns, section_map):
     section_header(
         "Résultats descriptifs de toutes les questions",
-        "Présentation question par question avec la même mise en page, les mêmes figures et les mêmes tableaux que l’enquête Étudiants sortants."
+        "Présentation descriptive question par question, avant le traitement des questions conditionnelles."
     )
     summary_box(
         """
-        Cette page suit le questionnaire de manière continue : situation actuelle, neuf sections officielles,
-        sous-parties emploi actuel / dernier emploi et premier emploi, matrices, questions fermées et questions ouvertes.
-        Aucun KPI supplémentaire n’est ajouté. Les résultats utilisent le moteur descriptif de l’enquête Étudiants sortants; les questions conditionnelles seront traitées ultérieurement.
+        Cette page présente les résultats bruts de chaque question du questionnaire avant toute agrégation en scores ou KPI.
+        Les résultats sont affichés pour la promotion 2024. Les bases applicables des questions conditionnelles seront corrigées
+        dans l’étape dédiée aux filtres conditionnels.
         """,
         color=USJ_BLUE,
         background="#F7F9FC"
     )
-    section_subtitles={
-        "Profil des répondants":"Genre, âge, faculté ou institut et niveau du diplôme.",
-        "Situation actuelle":"Bloc de routage placé avant les sections numérotées du questionnaire.",
-        "I- Evaluation du parcours des études à l’USJ":"Satisfaction, recommandation, techniques de recherche d’emploi et compétences développées.",
-        "II- Emploi":"Questions destinées aux diplômés qui travaillent actuellement ou ont occupé un emploi.",
-        "III- Satisfaction dans l’emploi et adéquation emploi-formation":"Satisfaction au travail, contribution du diplôme et adéquation avec la formation.",
-        "IV- Les diplômés à la recherche d’emploi (chômeurs) et les diplômés inactifs":"Inactivité, recherche d’emploi, disponibilité, obstacles et démarches.",
-        "V- Perspectives et formations professionnelles":"Perspectives à trois ans, mobilité, formation continue et stage post-diplôme.",
-        "VI- Service de l’insertion professionnelle de l’USJ":"Contact avec le service, offres de stage/emploi, Job Fair et workshops.",
-        "VII- Appartenance à la communauté de l’USJ":"Sentiment d’appartenance, Alumni USJ, réseaux, associations et participation à la vie USJ.",
-        "VIII- Mieux vous connaître":"Résidence, mobilité, poursuite d’études, publications et situation personnelle.",
-        "IX- Propositions et commentaires":"Participation QS et suggestions ouvertes."
-    }
-    for section in GRADUATES_ONE_YEAR_SECTIONS:
-        cols=section_map.get(section,[])
-        if not cols: continue
-        graduates_render_section_header(section,section_subtitles.get(section,""))
-        if section == "Profil des répondants":
-            graduates_render_profile(data)
-            continue
-        if section=="II- Emploi":
-            current=[c for c in cols if graduates_extract_question_number(c) is not None and graduates_extract_question_number(c)<=13]
-            first=[c for c in cols if graduates_extract_question_number(c) is not None and 14<=graduates_extract_question_number(c)<=20]
-            for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
-                if subcols:
-                    st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
-                    for idx,col in enumerate(subcols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
-        else:
-            for idx,col in enumerate(cols,start=1):
-                render_graduates_exit_style_single_result(col, col, data, len(data))
+
+    available_sections = [section for section in GRADUATES_ONE_YEAR_SECTIONS if section_map.get(section)]
+    selected_section = st.selectbox(
+        "Choisir une section du questionnaire",
+        available_sections,
+        key="graduates_all_questions_section_selector"
+    )
+    cols = section_map[selected_section]
+    question_count = len(cols)
+
+    c1,c2,c3,c4=st.columns(4)
+    with c1: insight_card("Section",selected_section,"Section du questionnaire",USJ_BLUE)
+    with c2: insight_card("Promotion","2024","Promotion affichée",USJ_BLUE_2)
+    with c3: insight_card("Questions",question_count,"Variables affichées",USJ_GOLD)
+    with c4: insight_card("Base filtrée",len(data),"Répondants sélectionnés",USJ_GREEN if len(data)>0 else USJ_RED)
+
+    summary_box(
+        f"""
+        La section <b>{html_escape(selected_section)}</b> contient <b>{question_count}</b> question(s) ou variable(s).
+        Toutes les questions de cette section sont affichées directement ci-dessous, sans menu de sélection question par question.
+        """,
+        color=USJ_BLUE,
+        background="#F7F9FC"
+    )
+
+    if selected_section == "Profil des répondants":
+        graduates_render_profile(data)
+        return
+
+    if selected_section == "II- Emploi":
+        current=[c for c in cols if graduates_extract_question_number(c) is not None and graduates_extract_question_number(c)<=13]
+        first=[c for c in cols if graduates_extract_question_number(c) is not None and 14<=graduates_extract_question_number(c)<=20]
+        for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
+            if not subcols: continue
+            graduates_render_section_header(subtitle,"")
+            for col in subcols:
+                render_graduates_exit_style_single_result(col,col,data,len(data))
+        return
+
+    for col in cols:
+        render_graduates_exit_style_single_result(col,col,data,len(data))
 
 def graduates_sections_page(data, section_map):
     section_header(
@@ -11941,10 +11952,9 @@ def render_graduates_one_year_module():
     graduates_population_banner(filtered)
     question_columns,section_map=graduates_build_section_map(filtered)
 
-    pages=["Résultats descriptifs de toutes les questions","Résultats descriptifs par section"]
+    pages=["Résultats descriptifs de toutes les questions"]
     page=st.radio("",pages,horizontal=True,key="graduates_navigation",label_visibility="collapsed")
-    if page==pages[0]: graduates_all_questions_page(filtered,question_columns,section_map)
-    else: graduates_sections_page(filtered,section_map)
+    graduates_all_questions_page(filtered,question_columns,section_map)
 
 
 if "selected_portal_app" not in st.session_state:
