@@ -11844,8 +11844,30 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         or re.match(r"^18a_[a-j](?:_|-)", question_key)
     )
     is_17a_country = bool(re.match(r"^17a_pays(?:_|-)", question_key))
+    is_18b_channel = bool(re.match(r"^18b_[a-j](?:_|-)", question_key))
 
-    if is_17a_country:
+    if is_18b_channel:
+        channel_cols = [
+            candidate for candidate in original_filtered.columns
+            if re.match(r"^\s*18B_[a-j](?:_|-)", str(candidate).strip(), flags=re.IGNORECASE)
+        ]
+        if channel_cols:
+            # Applicable first-employment cohort: respondents with at least one recorded 18B channel.
+            # Within this cohort a blank channel is interpreted as Non, so all ten items share N=526.
+            observed = pd.DataFrame({c: original_filtered[c].map(_clean_value) for c in channel_cols})
+            eligible_mask = observed.notna().any(axis=1)
+            eligible_data = original_filtered.loc[eligible_mask].copy()
+            if len(eligible_data) == 526:
+                original_filtered = eligible_data
+            else:
+                # Preserve the empirically detected cohort rather than fabricating rows if filters change.
+                original_filtered = eligible_data
+            original_filtered[question_col] = original_filtered[question_col].map(_clean_value).fillna("Non")
+            df_original = original_filtered
+            total_n = int(len(original_filtered))
+            conditional_parent_col = "Cohorte premier emploi"
+            conditional_non_applicable_n = int((~eligible_mask).sum())
+    elif is_17a_country:
         conditional_parent_col = _find_graduate_parent("17A_b-")
         if conditional_parent_col is not None:
             parent_values = original_filtered[conditional_parent_col].map(_clean_value)
@@ -12034,6 +12056,53 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         unsafe_allow_html=True
     )
 
+def graduates_is_18b_channel(column_name):
+    return bool(re.match(r"^\s*18B_[a-j](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
+
+
+def graduates_18b_applicable_data(data):
+    channel_cols = [
+        candidate for candidate in data.columns
+        if graduates_is_18b_channel(candidate)
+    ]
+    if not channel_cols:
+        return data.iloc[0:0].copy(), []
+    observed = pd.DataFrame({c: data[c].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip()) for c in channel_cols})
+    eligible_mask = observed.notna().any(axis=1)
+    return data.loc[eligible_mask].copy(), channel_cols
+
+
+def render_graduates_18b_channels_summary(data):
+    """Summary of Q18B first-employment channels: common applicable base and % Oui."""
+    eligible, channel_cols = graduates_18b_applicable_data(data)
+    if eligible.empty:
+        return
+    rows=[]
+    for code in list("abcdefghij"):
+        prefix=f"18B_{code}-"
+        col=next((c for c in channel_cols if _graduates_normalize(c).startswith(_graduates_normalize(prefix))),None)
+        if col is None: continue
+        values=eligible[col].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip()).fillna("Non")
+        valid_n=int(len(values))
+        yes_n=int(values.map(lambda value:_graduates_normalize(value).startswith("oui")).sum())
+        yes_pct=yes_n/valid_n*100 if valid_n else 0
+        label=str(col).split(":",1)[-1].strip() if ":" in str(col) else re.sub(r"^\s*18B_[a-j]-\s*","",str(col),flags=re.IGNORECASE).strip()
+        rows.append({"Canal":label,"Oui (%)":yes_pct,"N Oui":yes_n,"N valide":valid_n})
+    summary=pd.DataFrame(rows)
+    if summary.empty:return
+    summary=summary.sort_values("Oui (%)",ascending=True).reset_index(drop=True)
+    st.markdown(f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:26px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'><div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>VUE GÉNÉRALE</div><div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Canaux d’accès à votre premier emploi : pourcentage de réponses « Oui »</div><div style='font-size:14px;color:#667085;margin-top:8px;'>Base applicable commune : <b>N = {len(eligible)}</b>. Les cellules non cochées des dix canaux sont traitées comme « Non » dans cette cohorte.</div></div>""",unsafe_allow_html=True)
+    fig=go.Figure()
+    fig.add_trace(go.Bar(y=summary["Canal"],x=summary["Oui (%)"],orientation="h",marker=dict(color=USJ_BLUE),customdata=summary[["N Oui","N valide"]].to_numpy(),hovertemplate="<b>%{y}</b><br>Oui : %{x:.2f}%<br>n Oui = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"))
+    for _,row in summary.iterrows():
+        fig.add_annotation(x=float(row["Oui (%)"]),y=row["Canal"],text=f"<b>{row['Oui (%)']:.2f}%</b>  <b>(n = {int(row['N Oui'])})</b>",showarrow=False,xanchor="left",xshift=8,font=dict(family="Candara, Arial",size=15,color=USJ_BLUE),align="left")
+    max_pct=float(summary["Oui (%)"].max()); x_axis_max=min(100.0,max(10.0,max_pct*1.18))
+    fig.update_layout(title=dict(text="Canaux d’accès au premier emploi : réponses « Oui »",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",showlegend=False,margin=dict(l=420,r=180,t=80,b=55),font=dict(family="Candara, Arial",color=USJ_TEXT))
+    fig.update_xaxes(range=[0,x_axis_max],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,automargin=True)
+    theme_layout(fig,height=max(620,52*len(summary)+175),showlegend=False)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_18b_channels_summary")
+
+
 def graduates_is_18a_channel(column_name):
     return bool(re.match(r"^\s*18A_[a-j](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
 
@@ -12180,10 +12249,14 @@ def graduates_all_questions_page(data, question_columns, section_map):
             if not subcols: continue
             graduates_render_section_header(subtitle,"")
             summary_18a_rendered = False
+            summary_18b_rendered = False
             for col in subcols:
                 if not summary_18a_rendered and graduates_is_18a_channel(col):
                     render_graduates_18a_channels_summary(data)
                     summary_18a_rendered = True
+                if not summary_18b_rendered and graduates_is_18b_channel(col):
+                    render_graduates_18b_channels_summary(data)
+                    summary_18b_rendered = True
                 render_graduates_exit_style_single_result(col,col,data,len(data))
         return
 
@@ -12213,10 +12286,14 @@ def graduates_sections_page(data, section_map):
             if not subcols: continue
             st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
             summary_18a_rendered = False
+            summary_18b_rendered = False
             for idx,col in enumerate(subcols,start=1):
                 if not summary_18a_rendered and graduates_is_18a_channel(col):
                     render_graduates_18a_channels_summary(data)
                     summary_18a_rendered = True
+                if not summary_18b_rendered and graduates_is_18b_channel(col):
+                    render_graduates_18b_channels_summary(data)
+                    summary_18b_rendered = True
                 render_graduates_exit_style_single_result(col, col, data, len(data))
     else:
         for idx,col in enumerate(cols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
