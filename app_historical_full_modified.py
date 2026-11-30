@@ -12289,6 +12289,15 @@ def render_graduates_q35_stage_employment_summary(data):
         part["Pourcentage"]=part["Pourcentage"].fillna(0); part["N"]=part["N"].fillna(0).astype(int); part["N valide"]=part["N valide"].fillna(0).astype(int)
         text=[f"{pct:.2f}%<br>(n={n})" if pct>=7 else "" for pct,n in zip(part["Pourcentage"],part["N"])]
         fig.add_trace(go.Bar(y=part["Proposition"],x=part["Pourcentage"],name=response,orientation="h",marker=dict(color=colors[response]),text=text,textposition="inside",insidetextanchor="middle",textfont=dict(family="Candara, Arial",size=17,color="white" if colors[response] not in {"#D8E4F5","#B7BEC9"} else USJ_BLUE),customdata=part[["N","N valide"]].to_numpy(),hovertemplate=f"<b>%{{y}}</b><br>Réponse : <b>{response}</b><br>%{{x:.2f}}%<br>n = %{{customdata[0]}}<br>N valide = %{{customdata[1]}}<extra></extra>"))
+        # Small segments cannot fit 17 px text inside the bar. Add an explicit annotation
+        # so every response category remains visible, including « Oui, et je l’ai accepté ».
+        for _, small_row in part.iterrows():
+            pct=float(small_row["Pourcentage"]); n=int(small_row["N"])
+            if pct > 0 and pct < 7:
+                # Position at the center of this response segment in the 100% stacked bar.
+                prior = chart[(chart["Proposition"]==small_row["Proposition"]) & (chart["Réponse"].map(lambda x: response_order.index(x)) < response_order.index(response))]["Pourcentage"].sum()
+                x_center=float(prior)+pct/2
+                fig.add_annotation(x=x_center,y=small_row["Proposition"],text=f"<b>{pct:.2f}%</b><br>(n={n})",showarrow=False,font=dict(family="Candara, Arial",size=14,color=USJ_BLUE),align="center",bgcolor="rgba(255,255,255,0.88)",bordercolor="rgba(0,27,117,0.20)",borderwidth=1,borderpad=2)
     fig.update_layout(barmode="stack",title=dict(text="Stage et emploi proposés par le Service de l’insertion professionnelle",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.03,xanchor="left",x=0,font=dict(family="Candara, Arial",size=13)),margin=dict(l=150,r=70,t=115,b=55),uniformtext_minsize=15,uniformtext_mode="hide",font=dict(family="Candara, Arial",color=USJ_TEXT))
     fig.update_xaxes(range=[0,100],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,categoryorder="array",categoryarray=["Emploi","Stage"])
     theme_layout(fig,height=450,showlegend=True)
