@@ -11535,6 +11535,160 @@ def graduates_yes_pct(data, prefixes):
     return (yes/n*100 if n else None),yes,n
 
 
+def render_graduates_exit_style_single_result(question_label, question_col, original_filtered, total_n):
+    # Exact copy of the Exit Survey question renderer, adapted only to use the
+    # Diplômés un an dataframe and without conditional bases at this stage.
+    df_original = original_filtered
+    coded_filter_data = None
+    """Render one complete descriptive result block for a question within the selected section.
+
+    Conditional questions use the applicable denominator only. Example: 4a and 4b
+    questions are calculated only among respondents who answered Oui to Q4.
+    """
+    if question_col not in df_original.columns and question_col not in original_filtered.columns:
+        return
+
+    if coded_filter_data is not None:
+        selected_series, eligible_index, non_applicable_n, parent_col = get_applicable_response_series(
+            df_original,
+            coded_filter_data,
+            question_col
+        )
+        valid_series = selected_series.dropna()
+        eligible_n = int(len(eligible_index))
+        valid_n = int(valid_series.shape[0])
+        missing_n = int(selected_series.isna().sum()) if eligible_n > 0 else 0
+        missing_pct = missing_n / eligible_n * 100 if eligible_n > 0 else np.nan
+        modalities_n = int(valid_series.nunique()) if valid_n > 0 else 0
+        base_label = "Base applicable" if parent_col else "Base filtrée"
+        base_subtitle = "Répondants concernés" if parent_col else "Répondants sélectionnés"
+        base_n = eligible_n
+        dependency_label = clean_other_question_label(parent_col) if parent_col else None
+
+        if valid_series.empty:
+            dist = pd.DataFrame()
+        else:
+            dist = valid_series.value_counts().reset_index()
+            dist.columns = ["Réponse", "N"]
+            dist["Pourcentage"] = dist["N"] / dist["N"].sum() * 100
+    else:
+        if question_col not in original_filtered.columns:
+            return
+        dist = build_simple_distribution(original_filtered, question_col)
+        valid_n = int(original_filtered[question_col].map(clean_response_value).dropna().shape[0])
+        missing_n = int(total_n - valid_n)
+        missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
+        modalities_n = int(original_filtered[question_col].map(clean_response_value).dropna().nunique())
+        base_label = "Base filtrée"
+        base_subtitle = "Répondants sélectionnés"
+        base_n = int(total_n)
+        parent_col = None
+        non_applicable_n = 0
+        dependency_label = None
+
+    condition_html = ""
+    if parent_col:
+        condition_html = (
+            f"<div style='font-size:13px;color:#667085;margin-top:8px;'>"
+            f"Question conditionnelle liée à : <b>{html_escape(dependency_label)}</b>"
+            f"</div>"
+            f"<div style='font-size:13px;color:#667085;margin-top:4px;'>"
+            f"Non applicables exclus du dénominateur : <b>{int(non_applicable_n):,}</b>"
+            f"</div>"
+        ).replace(',', ' ')
+
+    st.markdown(
+        f"""
+        <div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:24px 0 12px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);'>
+            <div style='font-size:13px;font-weight:800;color:#667085;margin-bottom:6px;'>Question / variable</div>
+            <div style='font-size:20px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>{html_escape(question_label)}</div>
+            <div style='font-size:13px;color:#667085;margin-top:8px;'>Variable Excel : {html_escape(question_col)}</div>
+            {condition_html}
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    m1, m2, m3, m4 = st.columns(4)
+    with m1:
+        insight_card(base_label, base_n, base_subtitle, USJ_BLUE_2)
+    with m2:
+        insight_card("N valide", valid_n, "Réponses non manquantes", USJ_GREEN if valid_n > 0 else USJ_RED)
+    with m3:
+        insight_card("Données manquantes", safe_pct(missing_pct), "Dans la base applicable" if parent_col else "Dans la base filtrée", USJ_ORANGE if pd.notna(missing_pct) and missing_pct > 10 else USJ_GREEN)
+    with m4:
+        insight_card("Modalités", modalities_n, "Réponses distinctes", USJ_GOLD)
+
+    if dist.empty:
+        st.warning("Aucune réponse valide disponible pour cette question avec les filtres sélectionnés.")
+        return
+
+    if modalities_n > 30:
+        display_dist = dist.sort_values("N", ascending=False).head(30).copy()
+        display_dist["Pourcentage"] = display_dist["Pourcentage"].map(lambda x: f"{x:.2f}%")
+        st.markdown(f"<h4 style='color:{USJ_BLUE};'>Réponses les plus fréquentes</h4>", unsafe_allow_html=True)
+        st.dataframe(display_dist, use_container_width=True, hide_index=True)
+        return
+
+    dist_ordered = sort_likert_responses(dist, "Réponse")
+    dist_chart = dist_ordered.iloc[::-1].copy()
+    fig = px.bar(
+        dist_chart,
+        x="Pourcentage",
+        y="Réponse",
+        orientation="h",
+        text="Pourcentage",
+        color="Pourcentage",
+        color_continuous_scale=[[0, "#EAF2FF"], [0.5, "#7FA6D9"], [1, USJ_BLUE]],
+        hover_data={"N": True, "Pourcentage": ":.2f"},
+        title="Distribution des réponses"
+    )
+    fig.update_traces(
+        texttemplate="%{text:.2f}%",
+        textposition="outside",
+        marker_line_color="white",
+        marker_line_width=1,
+        cliponaxis=False
+    )
+    fig.update_layout(
+        xaxis_title="Pourcentage des réponses valides",
+        yaxis_title="",
+        coloraxis_showscale=False,
+        margin=dict(l=40, r=80, t=75, b=45)
+    )
+    theme_layout(fig, height=max(390, 38 * len(dist_chart)), showlegend=False)
+
+    positive_summary = get_positive_scale_summary(dist)
+
+    chart_col, table_col = st.columns([1.55, 1])
+    with chart_col:
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={"displayModeBar": False},
+            key=f"all_questions_chart_{re.sub(r'[^A-Za-z0-9_]+', '_', str(question_col))}"
+        )
+
+    with table_col:
+        if positive_summary:
+            render_positive_scale_kpi(positive_summary)
+        display_dist = sort_likert_responses(dist, "Réponse").copy()
+        display_dist["Pourcentage"] = display_dist["Pourcentage"].map(lambda x: f"{x:.2f}%")
+        st.markdown(f"<h4 style='color:{USJ_BLUE}; margin-top:0;'>Tableau des fréquences</h4>", unsafe_allow_html=True)
+        st.dataframe(display_dist, use_container_width=True, hide_index=True)
+
+    top_dist = dist.sort_values("Pourcentage", ascending=False).iloc[0]
+    conditional_note = " Cette lecture est calculée uniquement sur la base applicable à la question conditionnelle." if parent_col else ""
+    st.markdown(
+        f"""
+        <div style='background:#F7F9FC;border-left:6px solid {USJ_BLUE};border-radius:14px;padding:12px 16px;margin-top:4px;margin-bottom:8px;'>
+            <b>Lecture descriptive :</b> la modalité la plus fréquente est <b>{html_escape(top_dist['Réponse'])}</b>,
+            avec <b>{top_dist['Pourcentage']:.2f}%</b> des réponses valides.{conditional_note}
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
 def graduates_render_section_header(title, subtitle=""):
     st.markdown(f"""
     <div style='background:linear-gradient(135deg,#F7F9FC 0%,#EEF4FF 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_BLUE};border-radius:20px;padding:20px 22px;margin:30px 0 15px 0;box-shadow:0 6px 18px rgba(0,27,117,0.07);font-family:Candara,Arial,sans-serif;'>
@@ -11546,13 +11700,13 @@ def graduates_render_section_header(title, subtitle=""):
 def graduates_all_questions_page(data, question_columns, section_map):
     section_header(
         "Résultats descriptifs de toutes les questions",
-        "Présentation question par question, dans l’ordre exact du questionnaire Diplômés 2024."
+        "Présentation question par question avec la même mise en page, les mêmes figures et les mêmes tableaux que l’enquête Étudiants sortants."
     )
     summary_box(
         """
         Cette page suit le questionnaire de manière continue : situation actuelle, neuf sections officielles,
         sous-parties emploi actuel / dernier emploi et premier emploi, matrices, questions fermées et questions ouvertes.
-        Aucun KPI supplémentaire n’est ajouté. Les questions conditionnelles seront traitées ultérieurement.
+        Aucun KPI supplémentaire n’est ajouté. Les résultats utilisent le moteur descriptif de l’enquête Étudiants sortants; les questions conditionnelles seront traitées ultérieurement.
         """,
         color=USJ_BLUE,
         background="#F7F9FC"
@@ -11579,10 +11733,10 @@ def graduates_all_questions_page(data, question_columns, section_map):
             for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
                 if subcols:
                     st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
-                    for idx,col in enumerate(subcols,start=1): graduates_render_distribution(data,col,f"grad_all_{section}_{subtitle}_{idx}")
+                    for idx,col in enumerate(subcols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
         else:
             for idx,col in enumerate(cols,start=1):
-                graduates_render_distribution(data,col,f"grad_all_{section}_{idx}")
+                render_graduates_exit_style_single_result(col, col, data, len(data))
 
 def graduates_sections_page(data, section_map):
     section_header(
@@ -11604,9 +11758,9 @@ def graduates_sections_page(data, section_map):
         for subtitle,subcols in groups:
             if not subcols: continue
             st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
-            for idx,col in enumerate(subcols,start=1): graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{subtitle}_{idx}")
+            for idx,col in enumerate(subcols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
     else:
-        for idx,col in enumerate(cols,start=1): graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{idx}")
+        for idx,col in enumerate(cols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
 
 def render_graduates_one_year_module():
     if "graduates_dashboard_started" not in st.session_state:
