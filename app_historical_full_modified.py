@@ -12108,6 +12108,60 @@ def render_graduates_18b_channels_summary(data):
     st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_18b_channels_summary")
 
 
+def render_graduates_18a_18b_comparison_summary(data):
+    """Compare % Oui for current-job and first-job access channels in one figure."""
+    current_parent = next((c for c in data.columns if _graduates_normalize(c).startswith(_graduates_normalize("13A-"))), None)
+    if current_parent is None:
+        return
+
+    parent_values = data[current_parent].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip())
+    current_eligible = data.loc[parent_values.notna()].copy()
+    first_eligible, first_cols = graduates_18b_applicable_data(data)
+    if current_eligible.empty or first_eligible.empty:
+        return
+
+    rows=[]
+    for code in list("abcdefghij"):
+        prefix_a=f"18A_{code}-"; prefix_b=f"18B_{code}-"
+        col_a=next((c for c in data.columns if _graduates_normalize(c).startswith(_graduates_normalize(prefix_a))),None)
+        col_b=next((c for c in first_cols if _graduates_normalize(c).startswith(_graduates_normalize(prefix_b))),None)
+        if col_a is None and col_b is None: continue
+
+        # Use a common channel label, preferring the current-job wording after the colon.
+        source_col = col_a if col_a is not None else col_b
+        label=str(source_col).split(":",1)[-1].strip() if ":" in str(source_col) else re.sub(r"^\s*18[AB]_[a-j]-\s*","",str(source_col),flags=re.IGNORECASE).strip()
+
+        if col_a is not None:
+            va=current_eligible[col_a].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip())
+            va_valid=va.dropna(); na=int(len(va_valid)); ya=int(va_valid.map(lambda value:_graduates_normalize(value).startswith("oui")).sum())
+            pa=ya/na*100 if na else 0
+            rows.append({"Canal":label,"Type":"Emploi actuel","Oui (%)":pa,"N Oui":ya,"N valide":na})
+
+        if col_b is not None:
+            vb=first_eligible[col_b].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip()).fillna("Non")
+            nb=int(len(vb)); yb=int(vb.map(lambda value:_graduates_normalize(value).startswith("oui")).sum()); pb=yb/nb*100 if nb else 0
+            rows.append({"Canal":label,"Type":"Premier emploi","Oui (%)":pb,"N Oui":yb,"N valide":nb})
+
+    comp=pd.DataFrame(rows)
+    if comp.empty:return
+    order=(comp.groupby("Canal")["Oui (%)"].max().sort_values(ascending=True).index.tolist())
+    comp["Canal"]=pd.Categorical(comp["Canal"],categories=order,ordered=True)
+    comp=comp.sort_values("Canal")
+
+    st.markdown(f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:28px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'><div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>VUE COMPARATIVE</div><div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Canaux d’accès à l’emploi : emploi actuel vs premier emploi</div><div style='font-size:14px;color:#667085;margin-top:8px;'>Comparaison du pourcentage de réponses « Oui » pour les mêmes canaux d’accès à l’emploi actuel et au premier emploi.</div></div>""",unsafe_allow_html=True)
+
+    colors={"Emploi actuel":USJ_BLUE,"Premier emploi":"#86A9D8"}
+    fig=go.Figure()
+    for typ in ["Emploi actuel","Premier emploi"]:
+        part=comp[comp["Type"]==typ]
+        fig.add_trace(go.Bar(y=part["Canal"],x=part["Oui (%)"],orientation="h",name=typ,marker=dict(color=colors[typ]),customdata=part[["N Oui","N valide"]].to_numpy(),text=part["Oui (%)"],texttemplate="%{text:.2f}%",textposition="outside",cliponaxis=False,hovertemplate=f"<b>%{{y}}</b><br>{typ} : %{{x:.2f}}%<br>n Oui = %{{customdata[0]}}<br>N valide = %{{customdata[1]}}<extra></extra>"))
+    max_pct=float(comp["Oui (%)"].max()); x_axis_max=min(100.0,max(10.0,max_pct*1.20))
+    fig.update_layout(barmode="group",title=dict(text="Canaux d’accès à l’emploi : comparaison des réponses « Oui »",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.02,xanchor="left",x=0,font=dict(family="Candara, Arial",size=13)),margin=dict(l=420,r=130,t=105,b=55),font=dict(family="Candara, Arial",color=USJ_TEXT))
+    fig.update_xaxes(range=[0,x_axis_max],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,automargin=True)
+    theme_layout(fig,height=max(650,56*len(order)+190),showlegend=True)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_18a_18b_comparison_summary")
+
+
 def graduates_is_18a_channel(column_name):
     return bool(re.match(r"^\s*18A_[a-j](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
 
@@ -12257,6 +12311,7 @@ def graduates_all_questions_page(data, question_columns, section_map):
             summary_18b_rendered = False
             for col in subcols:
                 if not summary_18a_rendered and graduates_is_18a_channel(col):
+                    render_graduates_18a_18b_comparison_summary(data)
                     render_graduates_18a_channels_summary(data)
                     summary_18a_rendered = True
                 if not summary_18b_rendered and graduates_is_18b_channel(col):
@@ -12294,6 +12349,7 @@ def graduates_sections_page(data, section_map):
             summary_18b_rendered = False
             for idx,col in enumerate(subcols,start=1):
                 if not summary_18a_rendered and graduates_is_18a_channel(col):
+                    render_graduates_18a_18b_comparison_summary(data)
                     render_graduates_18a_channels_summary(data)
                     summary_18a_rendered = True
                 if not summary_18b_rendered and graduates_is_18b_channel(col):
