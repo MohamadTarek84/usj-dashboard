@@ -12297,7 +12297,7 @@ def render_graduates_q35_stage_employment_summary(data):
                 # Position at the center of this response segment in the 100% stacked bar.
                 prior = chart[(chart["Proposition"]==small_row["Proposition"]) & (chart["Réponse"].map(lambda x: response_order.index(x)) < response_order.index(response))]["Pourcentage"].sum()
                 x_center=float(prior)+pct/2
-                fig.add_annotation(x=x_center,y=small_row["Proposition"],text=f"<b>{pct:.2f}%</b><br>(n={n})",showarrow=False,font=dict(family="Candara, Arial",size=14,color=USJ_BLUE),align="center")
+                fig.add_annotation(x=x_center,y=small_row["Proposition"],text=f"<b>{pct:.2f}%</b><br>(n={n})",showarrow=False,font=dict(family="Candara, Arial",size=17,color=USJ_BLUE),align="center")
     fig.update_layout(barmode="stack",title=dict(text="Stage et emploi proposés par le Service de l’insertion professionnelle",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.03,xanchor="left",x=0,font=dict(family="Candara, Arial",size=13)),margin=dict(l=150,r=70,t=115,b=55),uniformtext_minsize=15,uniformtext_mode="hide",font=dict(family="Candara, Arial",color=USJ_TEXT))
     fig.update_xaxes(range=[0,100],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,categoryorder="array",categoryarray=["Emploi","Stage"])
     theme_layout(fig,height=450,showlegend=True)
