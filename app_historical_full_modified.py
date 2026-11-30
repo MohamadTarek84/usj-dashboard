@@ -11575,11 +11575,36 @@ def graduates_main_filters(data):
 
 
 def graduates_population_banner(data):
+    """Population banner matching the Exit Survey dashboard format."""
     st.markdown(
-        f"""<div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:18px 22px;margin:18px 0 16px 0;box-shadow:0 10px 24px rgba(0,27,117,0.16);font-family:Candara,Arial;display:flex;justify-content:space-between;align-items:center;'><div><div style='font-size:14px;font-weight:900;'>Population actuellement analysée</div><div style='font-size:13px;margin-top:7px;color:#E9EDFF;'>Promotion : 2024</div></div><div style='font-size:27px;font-weight:900;'>{len(data):,}</div></div>""".replace(',', ' '),
+        f"""
+        <div style="
+            background: linear-gradient(90deg, #29327A 0%, #34439A 100%);
+            border-radius: 20px;
+            padding: 18px 20px;
+            margin: 18px 0 16px 0;
+            box-shadow: 0 10px 24px rgba(27, 41, 112, 0.14);
+            font-family: Candara, Arial, sans-serif;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 80px;
+        ">
+            <div>
+                <div style="font-size:15px;font-weight:900;color:#FFFFFF;line-height:1.2;">
+                    Population actuellement analysée
+                </div>
+                <div style="font-size:12px;font-weight:700;color:#FFFFFF;margin-top:10px;">
+                    Promotion : 2024
+                </div>
+            </div>
+            <div style="font-size:30px;font-weight:900;color:#FFFFFF;line-height:1;">
+                {len(data):,}
+            </div>
+        </div>
+        """.replace(",", " "),
         unsafe_allow_html=True
     )
-
 
 def graduates_render_profile(data):
     profile = graduates_profile_columns(data)
