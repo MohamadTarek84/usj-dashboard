@@ -11536,15 +11536,66 @@ def graduates_yes_pct(data, prefixes):
 
 
 def render_graduates_exit_style_single_result(question_label, question_col, original_filtered, total_n):
-    # Exact copy of the Exit Survey question renderer, adapted only to use the
-    # Diplômés un an dataframe and without conditional bases at this stage.
+    """Render one graduate question with the Exit Survey visual structure."""
     df_original = original_filtered
     coded_filter_data = None
-    """Render one complete descriptive result block for a question within the selected section.
 
-    Conditional questions use the applicable denominator only. Example: 4a and 4b
-    questions are calculated only among respondents who answered Oui to Q4.
-    """
+    def _clean_value(value):
+        if pd.isna(value):
+            return np.nan
+        text = str(value).strip()
+        return np.nan if text.lower() in {"", "nan", "none", "nat", "<na>"} else text
+
+    def _build_distribution(data, col):
+        values = data[col].map(_clean_value).dropna()
+        if values.empty:
+            return pd.DataFrame(columns=["Réponse", "N", "Pourcentage"])
+        result = values.value_counts().reset_index()
+        result.columns = ["Réponse", "N"]
+        result["Pourcentage"] = result["N"] / result["N"].sum() * 100
+        return result
+
+    def _normalize_label(value):
+        import unicodedata
+        text = str(value).strip().replace("\u00a0", " ").replace("’", "'")
+        text = unicodedata.normalize("NFKD", text)
+        text = "".join(ch for ch in text if not unicodedata.combining(ch))
+        return re.sub(r"\s+", " ", text.lower()).strip()
+
+    def _sort_responses(frame):
+        order = [
+            "tres satisfaisante", "tres satisfaisant", "tres satisfait", "tres satisfaite",
+            "tout a fait", "satisfaisante", "satisfaisant", "satisfait", "satisfaite",
+            "plutot oui", "oui", "neutre", "moyennement satisfaisante",
+            "plutot non", "non", "pas du tout", "insatisfaisante", "tres insatisfaisante"
+        ]
+        rank = {label: idx for idx, label in enumerate(order)}
+        work = frame.copy()
+        work["_rank"] = work["Réponse"].map(lambda x: rank.get(_normalize_label(x), 999))
+        return work.sort_values(["_rank", "N"], ascending=[True, False]).drop(columns="_rank")
+
+    def _positive_summary(frame):
+        positives = {
+            "tres satisfaisante", "tres satisfaisant", "tres satisfait", "tres satisfaite",
+            "satisfaisante", "satisfaisant", "satisfait", "satisfaite",
+            "tout a fait", "plutot oui", "oui", "oui certainement", "oui probablement"
+        }
+        if frame.empty:
+            return None
+        mask = frame["Réponse"].map(_normalize_label).isin(positives)
+        positive_n = int(frame.loc[mask, "N"].sum())
+        total = int(frame["N"].sum())
+        if positive_n == 0 or total == 0:
+            return None
+        return {"percentage": positive_n / total * 100, "n": positive_n, "total": total}
+
+    def _render_positive(summary):
+        if not summary:
+            return
+        st.markdown(
+            f"""<div style='background:linear-gradient(135deg,#F7F9FC,#EEF4FF);border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:16px 18px;margin-bottom:14px;font-family:Candara,Arial;'><div style='font-size:13px;font-weight:900;color:#667085;'>INDICATEUR POSITIF</div><div style='font-size:30px;font-weight:900;color:{USJ_BLUE};margin-top:5px;'>{summary['percentage']:.2f}%</div><div style='font-size:13px;color:#667085;'>n = {summary['n']:,} sur {summary['total']:,}</div></div>""",
+            unsafe_allow_html=True
+        )
     if question_col not in df_original.columns and question_col not in original_filtered.columns:
         return
 
@@ -11574,11 +11625,11 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     else:
         if question_col not in original_filtered.columns:
             return
-        dist = build_simple_distribution(original_filtered, question_col)
-        valid_n = int(original_filtered[question_col].map(clean_response_value).dropna().shape[0])
+        dist = _build_distribution(original_filtered, question_col)
+        valid_n = int(original_filtered[question_col].map(_clean_value).dropna().shape[0])
         missing_n = int(total_n - valid_n)
         missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
-        modalities_n = int(original_filtered[question_col].map(clean_response_value).dropna().nunique())
+        modalities_n = int(original_filtered[question_col].map(_clean_value).dropna().nunique())
         base_label = "Base filtrée"
         base_subtitle = "Répondants sélectionnés"
         base_n = int(total_n)
@@ -11630,7 +11681,7 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         st.dataframe(display_dist, use_container_width=True, hide_index=True)
         return
 
-    dist_ordered = sort_likert_responses(dist, "Réponse")
+    dist_ordered = _sort_responses(dist)
     dist_chart = dist_ordered.iloc[::-1].copy()
     fig = px.bar(
         dist_chart,
@@ -11658,7 +11709,7 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     )
     theme_layout(fig, height=max(390, 38 * len(dist_chart)), showlegend=False)
 
-    positive_summary = get_positive_scale_summary(dist)
+    positive_summary = _positive_summary(dist)
 
     chart_col, table_col = st.columns([1.55, 1])
     with chart_col:
@@ -11671,8 +11722,8 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
 
     with table_col:
         if positive_summary:
-            render_positive_scale_kpi(positive_summary)
-        display_dist = sort_likert_responses(dist, "Réponse").copy()
+            _render_positive(positive_summary)
+        display_dist = _sort_responses(dist).copy()
         display_dist["Pourcentage"] = display_dist["Pourcentage"].map(lambda x: f"{x:.2f}%")
         st.markdown(f"<h4 style='color:{USJ_BLUE}; margin-top:0;'>Tableau des fréquences</h4>", unsafe_allow_html=True)
         st.dataframe(display_dist, use_container_width=True, hide_index=True)
