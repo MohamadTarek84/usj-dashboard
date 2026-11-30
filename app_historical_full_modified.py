@@ -11093,87 +11093,37 @@ def load_graduates_one_year_workbook(file_path, file_mtime, file_size):
     return cleaned
 
 
+def graduates_extract_question_number(column_name):
+    match = re.match(r"^\s*(\d+)", str(column_name).strip())
+    return int(match.group(1)) if match else None
+
+
 def graduates_question_section(column_name):
-    """Initial Word-order mapping. Conditional routing will be refined later."""
-    text = _graduates_normalize(column_name)
-
-    if any(k in text for k in [
-        "suggestion", "rayonnement international", "classement qs",
-        "sollicite pour repondre", "relation entre l'usj et ses anciens"
-    ]):
-        return "IX- Propositions et commentaires"
-
-    if any(k in text for k in [
-        "adresse e-mail professionnelle", "lieu de residence", "depuis combien de mois",
-        "raisons de depart", "intention d'y rester", "dans quelle universite",
-        "meme filiere", "niveau du diplome envisage", "motifs d'arret des etudes",
-        "publications", "vous etes :"
-    ]):
-        return "VIII- Mieux vous connaître"
-
-    if any(k in text for k in [
-        "sentiment d'appartenance", "alumni usj", "frequence consultez-vous le site",
-        "pages et comptes usj", "federation des associations des anciens",
-        "association des anciens", "club sportif", "choeur", "habitude de venir",
-        "performance de l'usj"
-    ]):
-        return "VII- Appartenance à la communauté de l’USJ"
-
-    if any(k in text for k in [
-        "service de l'insertion professionnelle", "propose un stage", "propose un emploi",
-        "job fair", "workshops", "recherche d'emploi", "competences en entretien",
-        "persona", "propre blog"
-    ]):
-        return "VI- Service de l’insertion professionnelle de l’USJ"
-
-    if any(k in text for k in [
-        "perspectives professionnelles", "hausse de mon salaire", "changer de pays",
-        "changement de metier", "progresser dans ma trajectoire", "probabilite d'etre recrute",
-        "formalites necessaires", "centre de formation professionnelle", "formation continue",
-        "themes de formation continue", "stage apres l'obtention", "recrute dans l'entreprise"
-    ]):
-        return "V- Perspectives et formations professionnelles"
-
-    if any(k in text for k in [
-        "raison de l'inactivite", "duree effective de recherche", "pret a rentrer en activite",
-        "derniere demarche", "obstacles a la recherche", "demarches pris pour trouver"
-    ]):
-        return "IV- Diplômés à la recherche d’emploi et diplômés inactifs"
-
-    if any(k in text for k in [
-        "dans votre emploi actuel", "missions a accomplir", "niveau de responsabilite",
-        "remuneration", "integration dans l'entreprise", "relation avec l'employeur",
-        "perspective de carriere", "reputation de l'usj m'a aide", "mon diplome m'a aide",
-        "adequation", "meilleure remuneration", "changement de statut",
-        "competences indispensables", "prendre des initiatives", "cours que vous auriez aime"
-    ]):
-        return "III- Satisfaction dans l’emploi et adéquation emploi-formation"
-
-    if any(k in text for k in [
-        "nombre d'emplois", "date de debut", "temps avez-vous attendu", "poste que vous occupez",
-        "institution, organisation ou entreprise", "categorie d'employeur", "statut professionnel",
-        "fonction / role", "travail a temps", "secteur d'activite", "internationalisation",
-        "taille de l'entreprise", "lieu de travail", "canaux d'acces", "revenu mensuel",
-        "arret de l'emploi", "premier emploi"
-    ]):
-        return "II- Emploi"
-
-    if any(k in text for k in [
-        "globalement satisfait", "diplome de l'usj", "experience academique",
-        "meme champ disciplinaire", "recommanderiez-vous", "techniques suivantes",
-        "presentation du cv", "recherche en ligne", "entretien d'embauche",
-        "etudes a l'usj ont permis", "competences numeriques", "travailler en equipe",
-        "analyse et de resolution", "reflexion independante", "communication ecrite",
-        "communication et presentation", "capacite de planification", "tout au long de la vie",
-        "competences entrepreneuriales"
-    ]):
-        return "I- Évaluation du parcours des études à l’USJ"
-
-    if any(k in text for k in ["actuellement vous etes", "situation actuelle", "en emploi / stage"]):
+    """Map the actual Excel variables to the numbered Word-questionnaire structure."""
+    q = graduates_extract_question_number(column_name)
+    if q is None:
+        return None
+    if q == 1:
         return "Situation actuelle"
-
-    return "Situation actuelle"
-
+    if 2 <= q <= 6:
+        return "I- Évaluation du parcours des études à l’USJ"
+    if 7 <= q <= 20:
+        return "II- Emploi"
+    if 21 <= q <= 23:
+        return "III- Satisfaction dans l’emploi et adéquation emploi-formation"
+    if 24 <= q <= 29:
+        return "IV- Diplômés à la recherche d’emploi et diplômés inactifs"
+    if 30 <= q <= 34:
+        return "V- Perspectives et formations professionnelles"
+    if 35 <= q <= 37:
+        return "VI- Service de l’insertion professionnelle de l’USJ"
+    if 38 <= q <= 47:
+        return "VII- Appartenance à la communauté de l’USJ"
+    if 48 <= q <= 57:
+        return "VIII- Mieux vous connaître"
+    if q >= 58:
+        return "IX- Propositions et commentaires"
+    return None
 
 def graduates_is_administrative(column_name):
     text = _graduates_normalize(column_name)
@@ -11190,64 +11140,79 @@ def graduates_clean_series(series):
     return out
 
 
+def graduates_display_label(column_name):
+    text = str(column_name).replace("\u00a0", " ").strip()
+    text = re.sub(r"\s+", " ", text)
+    return text
+
+
+def graduates_positive_summary(counts):
+    positive = {
+        "tres satisfait", "tres satisfaite", "tres satisfaisant", "tres satisfaisante",
+        "satisfait", "satisfaite", "satisfaisant", "satisfaisante",
+        "tout a fait", "plutot oui", "oui", "oui certainement", "oui probablement"
+    }
+    total = int(counts["N"].sum())
+    mask = counts["Réponse"].map(_graduates_normalize).isin(positive)
+    n = int(counts.loc[mask, "N"].sum())
+    return (n / total * 100, n) if total else (None, 0)
+
+
 def graduates_render_distribution(data, column_name, key_prefix):
     valid = graduates_clean_series(data[column_name]).dropna()
-    total_n = len(data)
-    valid_n = len(valid)
-    missing_n = total_n - valid_n
+    total_n = len(data); valid_n = len(valid); missing_n = total_n-valid_n
+    label = graduates_display_label(column_name)
 
-    st.markdown(
-        f"""
-        <div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:6px solid {USJ_BLUE};border-radius:16px;padding:16px 18px;margin:17px 0 10px 0;'>
-            <div style='font-size:18px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>{html_escape(column_name)}</div>
-            <div style='font-size:13px;color:#667085;margin-top:6px;'>N valide = {valid_n:,} · Données manquantes = {missing_n:,}</div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    st.markdown(f"""
+    <div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:20px 0 14px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'>
+      <div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>QUESTION ANALYSÉE</div>
+      <div style='font-size:20px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>{html_escape(label)}</div>
+      <div style='font-size:13px;color:#667085;margin-top:8px;'>Base filtrée : {total_n:,} · N valide : {valid_n:,} · Données manquantes : {missing_n:,}</div>
+    </div>""",unsafe_allow_html=True)
+    if valid_n==0:
+        st.info("Aucune réponse valide pour cette question."); return
 
-    if valid_n == 0:
-        st.info("Aucune réponse valide pour cette question.")
+    numeric=pd.to_numeric(valid.str.replace(",",".",regex=False),errors="coerce")
+    if float(numeric.notna().mean())>=0.85 and valid.nunique()>12:
+        c1,c2,c3,c4=st.columns(4)
+        with c1: insight_card("N valide",valid_n,"Réponses analysées",USJ_BLUE)
+        with c2: insight_card("Moyenne",f"{numeric.mean():.2f}","Valeur moyenne",USJ_GREEN)
+        with c3: insight_card("Médiane",f"{numeric.median():.2f}","Valeur centrale",USJ_GOLD)
+        with c4: insight_card("Manquantes",missing_n,"Non renseignées",USJ_RED if missing_n else USJ_GREEN)
+        fig=px.histogram(numeric.dropna(),nbins=min(30,max(8,int(np.sqrt(valid_n)))),color_discrete_sequence=[USJ_BLUE],title="Distribution des réponses numériques")
+        fig.update_layout(xaxis_title=label,yaxis_title="Effectif",showlegend=False,margin=dict(l=45,r=30,t=75,b=55))
+        fig.update_xaxes(showgrid=False); fig.update_yaxes(showgrid=False)
+        theme_layout(fig,height=390,showlegend=False)
+        st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key=f"{key_prefix}_hist")
         return
 
-    numeric = pd.to_numeric(valid.str.replace(",", ".", regex=False), errors="coerce")
-    numeric_share = float(numeric.notna().mean()) if valid_n else 0
-    unique_n = int(valid.nunique())
-
-    if numeric_share >= 0.85 and unique_n > 12:
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Moyenne", f"{numeric.mean():.2f}")
-        c2.metric("Médiane", f"{numeric.median():.2f}")
-        c3.metric("N valide", f"{valid_n:,}")
-        fig = px.histogram(numeric.dropna(), nbins=min(30, max(8, int(np.sqrt(valid_n)))), labels={"value": column_name}, color_discrete_sequence=[USJ_BLUE])
-        fig.update_layout(showlegend=False, xaxis_title=column_name, yaxis_title="Effectif", margin=dict(l=30, r=30, t=25, b=55))
-        fig.update_xaxes(showgrid=False)
-        fig.update_yaxes(showgrid=False)
-        theme_layout(fig, height=380, showlegend=False)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=f"{key_prefix}_hist")
+    counts=valid.value_counts().reset_index(); counts.columns=["Réponse","N"]
+    counts["Pourcentage"]=counts["N"]/valid_n*100
+    if len(counts)>30:
+        display=counts.head(30).copy(); display["Pourcentage"]=display["Pourcentage"].map(lambda x:f"{x:.2f}%")
+        st.markdown(f"<h4 style='color:{USJ_BLUE};font-family:Candara,Arial;'>Réponses les plus fréquentes</h4>",unsafe_allow_html=True)
+        st.dataframe(display,use_container_width=True,hide_index=True)
         return
 
-    counts = valid.value_counts().reset_index()
-    counts.columns = ["Réponse", "N"]
-    counts["Pourcentage"] = counts["N"] / valid_n * 100
+    ordered=sort_likert_responses(counts,"Réponse") if "sort_likert_responses" in globals() else counts.sort_values("N",ascending=False)
+    chart=ordered.iloc[::-1].copy()
+    fig=px.bar(chart,x="Pourcentage",y="Réponse",orientation="h",text="Pourcentage",color="Pourcentage",color_continuous_scale=[[0,"#EAF2FF"],[0.5,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["N"],title="Distribution des réponses")
+    fig.update_traces(texttemplate="%{text:.2f}%",textposition="outside",cliponaxis=False,marker_line_color="white",marker_line_width=1,hovertemplate="<b>%{y}</b><br>%{x:.2f}%<br>n = %{customdata[0]}<extra></extra>")
+    max_pct=float(chart["Pourcentage"].max())
+    fig.update_layout(xaxis_title="Pourcentage des réponses valides",yaxis_title="",coloraxis_showscale=False,margin=dict(l=45,r=85,t=75,b=45))
+    fig.update_xaxes(range=[0,min(100,max(10,max_pct*1.14))],ticksuffix="%",showgrid=False); fig.update_yaxes(showgrid=False,automargin=True)
+    theme_layout(fig,height=max(390,40*len(chart)+115),showlegend=False)
 
-    if unique_n <= 30:
-        chart = counts.sort_values("Pourcentage", ascending=True).copy()
-        fig = px.bar(chart, x="Pourcentage", y="Réponse", orientation="h", text="Pourcentage", color="Pourcentage", color_continuous_scale=[[0, "#EAF2FF"], [0.55, "#7FA6D9"], [1, USJ_BLUE]], custom_data=["N"])
-        fig.update_traces(texttemplate="%{text:.2f}%", textposition="outside", cliponaxis=False, hovertemplate="<b>%{y}</b><br>%{x:.2f}%<br>n = %{customdata[0]}<extra></extra>")
-        fig.update_layout(coloraxis_showscale=False, xaxis_title="Pourcentage des réponses valides", yaxis_title="", margin=dict(l=330, r=80, t=25, b=50))
-        max_pct = float(chart["Pourcentage"].max())
-        fig.update_xaxes(range=[0, min(100, max(10, max_pct * 1.15))], ticksuffix="%", showgrid=False)
-        fig.update_yaxes(showgrid=False, automargin=True)
-        theme_layout(fig, height=max(380, 38 * len(chart) + 100), showlegend=False)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=f"{key_prefix}_bar")
-    else:
-        display = counts.head(30).copy()
-        display["Pourcentage"] = display["Pourcentage"].map(lambda x: f"{x:.2f}%")
-        st.dataframe(display, use_container_width=True, hide_index=True)
-        if unique_n > 30:
-            st.caption(f"Les 30 réponses les plus fréquentes sont affichées sur {unique_n} réponses distinctes.")
-
+    positive_pct,positive_n=graduates_positive_summary(counts)
+    chart_col,table_col=st.columns([1.55,1])
+    with chart_col:
+        st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key=f"{key_prefix}_bar")
+    with table_col:
+        if positive_pct is not None and positive_n>0:
+            st.markdown(f"""<div style='background:linear-gradient(135deg,#F7F9FC,#EEF4FF);border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:16px 18px;margin-bottom:14px;font-family:Candara,Arial;'><div style='font-size:13px;font-weight:900;color:#667085;'>INDICATEUR POSITIF</div><div style='font-size:30px;font-weight:900;color:{USJ_BLUE};margin-top:5px;'>{positive_pct:.2f}%</div><div style='font-size:13px;color:#667085;'>n = {positive_n:,} réponses positives</div></div>""",unsafe_allow_html=True)
+        tab=ordered.copy(); tab["Pourcentage"]=tab["Pourcentage"].map(lambda x:f"{x:.2f}%")
+        st.markdown(f"<h4 style='color:{USJ_BLUE};margin-top:0;font-family:Candara,Arial;'>Tableau des fréquences</h4>",unsafe_allow_html=True)
+        st.dataframe(tab,use_container_width=True,hide_index=True)
 
 def render_graduates_one_year_landing_page(grad_data):
     years_label = "Promotion 2024" if LANG == "Français" else "Class of 2024"
@@ -11552,46 +11517,69 @@ def graduates_build_section_map(data):
     question_columns = [c for c in data.columns if not graduates_is_administrative(c)]
     section_map = {section: [] for section in GRADUATES_ONE_YEAR_SECTIONS}
     for col in question_columns:
-        section_map[graduates_question_section(col)].append(col)
+        section = graduates_question_section(col)
+        if section in section_map:
+            section_map[section].append(col)
     return question_columns, section_map
 
 
+def graduates_find_col(data, prefixes):
+    return find_column_by_prefix(data.columns, prefixes)
+
+
+def graduates_yes_pct(data, prefixes):
+    col=graduates_find_col(data,prefixes)
+    if col is None: return None,0,0
+    valid=graduates_clean_series(data[col]).dropna(); n=len(valid)
+    yes=int(valid.map(lambda x:_graduates_normalize(x).startswith("oui")).sum())
+    return (yes/n*100 if n else None),yes,n
+
+
 def graduates_overview_page(data, selected_sheet, question_columns, section_map):
-    section_header(
-        "Vue générale des indicateurs",
-        "Synthèse descriptive de l’enquête Diplômés un an, promotion 2024."
-    )
-    sections_available = [sec for sec in GRADUATES_ONE_YEAR_SECTIONS if section_map[sec]]
-    c1, c2, c3, c4 = st.columns(4)
-    with c1: insight_card("Répondants", f"{len(data):,}", "Base filtrée", USJ_BLUE)
-    with c2: insight_card("Questions", len(question_columns), "Variables analysées", USJ_RED)
-    with c3: insight_card("Sections", len(sections_available), "Structure du questionnaire", USJ_GOLD)
-    with c4: insight_card("Promotion", "2024", "12 à 15 mois après", USJ_GREEN)
+    section_header("Vue générale des indicateurs","Synthèse dynamique des principaux résultats de l’enquête Diplômés un an, promotion 2024.")
+    employed_pct,employed_n,_=graduates_yes_pct(data,["1_b-"])
+    study_pct,study_n,_=graduates_yes_pct(data,["1_a-"])
+    satisfied_pct,satisfied_n,_=graduates_yes_pct(data,["2a_","2a-"])
+    recommend_pct,recommend_n,_=graduates_yes_pct(data,["4_","4-"])
 
-    summary_box(
-        """
-        Cette vue reprend les codes visuels du tableau de bord Étudiants sortants. Elle organise les données de l’enquête
-        selon les sections du questionnaire : parcours à l’USJ, emploi, adéquation emploi-formation, recherche d’emploi,
-        perspectives, insertion professionnelle, appartenance et profil des diplômés.
-        """,
-        color=USJ_BLUE,
-        background="#F7F9FC"
-    )
+    c1,c2,c3,c4=st.columns(4)
+    with c1: insight_card("Répondants",f"{len(data):,}","Base filtrée",USJ_BLUE)
+    with c2: insight_card("En emploi / stage",f"{employed_pct:.1f}%" if employed_pct is not None else "—",f"n = {employed_n:,}",USJ_GREEN)
+    with c3: insight_card("En études",f"{study_pct:.1f}%" if study_pct is not None else "—",f"n = {study_n:,}",USJ_GOLD)
+    with c4: insight_card("Recommandation USJ",f"{recommend_pct:.1f}%" if recommend_pct is not None else "—",f"n = {recommend_n:,}",USJ_RED)
 
-    rows=[]
-    for sec in sections_available:
-        cols=section_map[sec]
-        answered=sum(int(graduates_clean_series(data[c]).notna().sum()) for c in cols)
-        possible=max(1,len(data)*len(cols))
-        rows.append({"Section":sec,"Questions":len(cols),"Complétude (%)":answered/possible*100})
-    overview=pd.DataFrame(rows)
-    fig=px.bar(overview.sort_values("Complétude (%)",ascending=True),x="Complétude (%)",y="Section",orientation="h",text="Complétude (%)",color="Complétude (%)",color_continuous_scale=[[0,"#EAF2FF"],[0.55,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["Questions"])
-    fig.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>Complétude : %{x:.1f}%<br>Questions : %{customdata[0]}<extra></extra>")
-    fig.update_layout(title="Complétude des réponses par section",coloraxis_showscale=False,xaxis_title="Pourcentage",yaxis_title="",margin=dict(l=390,r=80,t=80,b=50))
-    fig.update_xaxes(showgrid=False,ticksuffix="%",range=[0,105]); fig.update_yaxes(showgrid=False,automargin=True)
-    theme_layout(fig,height=max(520,55*len(overview)+150),showlegend=False)
-    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_overview_chart")
+    summary_box("""Cette page donne une première lecture du devenir de la promotion 2024 : situation actuelle, satisfaction d’être diplômé de l’USJ, recommandation, emploi et poursuite d’études. Les graphiques utilisent directement les réponses du fichier <b>Diplômés un an.xlsx</b>.""",color=USJ_BLUE,background="#F7F9FC")
 
+    # Current situation: Q1 multi-response options.
+    situation=[]
+    for col in data.columns:
+        if re.match(r"^1_(?:a|b|c|d|e|f|autres)-",str(col).strip()):
+            valid=graduates_clean_series(data[col]).dropna()
+            yes=int(valid.map(lambda x:_graduates_normalize(x).startswith("oui")).sum())
+            label=str(col).split(":",1)[-1].strip()
+            situation.append({"Situation":label,"Pourcentage":yes/len(data)*100,"N":yes})
+    if situation:
+        sit=pd.DataFrame(situation).sort_values("Pourcentage",ascending=True)
+        fig=px.bar(sit,x="Pourcentage",y="Situation",orientation="h",text="Pourcentage",color="Pourcentage",color_continuous_scale=[[0,"#EAF2FF"],[0.5,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["N"],title="Situation actuelle des diplômés")
+        fig.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>%{x:.1f}%<br>n = %{customdata[0]}<extra></extra>")
+        fig.update_layout(coloraxis_showscale=False,xaxis_title="Pourcentage des répondants",yaxis_title="",margin=dict(l=330,r=80,t=80,b=50))
+        fig.update_xaxes(showgrid=False,ticksuffix="%",range=[0,min(100,max(10,float(sit.Pourcentage.max())*1.15))]); fig.update_yaxes(showgrid=False,automargin=True)
+        theme_layout(fig,height=max(430,48*len(sit)+130),showlegend=False)
+        st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_current_situation")
+
+    # Core institutional indicators in one figure.
+    indicators=[]
+    for label,prefixes in [("Satisfait d’être diplômé de l’USJ",["2a_","2a-"]),("Satisfait de l’expérience académique",["2b-","2b_"]),("Choisirait le même champ disciplinaire",["3_","3-"]),("Recommanderait l’USJ",["4_","4-"])]:
+        pct,n,base=graduates_yes_pct(data,prefixes)
+        if pct is not None: indicators.append({"Indicateur":label,"Pourcentage":pct,"N":n,"Base":base})
+    if indicators:
+        ind=pd.DataFrame(indicators).sort_values("Pourcentage",ascending=True)
+        fig2=px.bar(ind,x="Pourcentage",y="Indicateur",orientation="h",text="Pourcentage",color="Pourcentage",color_continuous_scale=[[0,"#EAF2FF"],[0.5,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["N","Base"],title="Indicateurs institutionnels clés")
+        fig2.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>%{x:.1f}%<br>n = %{customdata[0]} / %{customdata[1]}<extra></extra>")
+        fig2.update_layout(coloraxis_showscale=False,xaxis_title="Pourcentage positif",yaxis_title="",margin=dict(l=330,r=80,t=80,b=50))
+        fig2.update_xaxes(showgrid=False,ticksuffix="%",range=[0,105]); fig2.update_yaxes(showgrid=False,automargin=True)
+        theme_layout(fig2,height=460,showlegend=False)
+        st.plotly_chart(fig2,use_container_width=True,config={"displayModeBar":False},key="graduates_core_indicators")
 
 def graduates_all_questions_page(data, question_columns):
     section_header(
