@@ -11249,93 +11249,253 @@ def graduates_render_distribution(data, column_name, key_prefix):
             st.caption(f"Les 30 réponses les plus fréquentes sont affichées sur {unique_n} réponses distinctes.")
 
 
-def render_graduates_one_year_module():
+def render_graduates_one_year_landing_page():
+    """Introduction for Diplômés un an, aligned with the Exit Students landing experience."""
     file_path = find_graduates_one_year_file()
+    respondent_text = "Données prêtes à être chargées" if file_path else "Fichier Excel à ajouter"
 
-    top_left, top_right = st.columns([1, 5])
-    with top_left:
-        if st.button("← Portail", key="graduates_back_to_portal", use_container_width=True):
-            st.session_state["selected_portal_app"] = None
-            st.session_state["dashboard_started"] = False
-            st.rerun()
-    with top_right:
-        st.markdown(
-            f"""
-            <div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:22px 26px;margin-bottom:16px;'>
-                <div style='font-size:13px;font-weight:900;letter-spacing:1.2px;color:#E6EAFF;'>ENQUÊTE DIPLÔMÉS 2024</div>
-                <div style='font-size:29px;font-weight:900;margin-top:5px;'>Diplômés un an</div>
-                <div style='font-size:15px;margin-top:7px;color:#F1F3FF;'>Résultats descriptifs 12 à 15 mois après l’obtention du diplôme</div>
+    st.markdown(
+        f"""
+        <div class='landing-shell'>
+            <div class='landing-hero'>
+                <div class='landing-hero-left'>
+                    <div class='landing-kicker'>GRADUATE OUTCOMES ANALYTICS · PROMOTION 2024</div>
+                    <div class='landing-title'>Enquête Diplômés un an</div>
+                    <div class='landing-subtitle'>Une lecture institutionnelle du devenir des diplômés, de leur insertion professionnelle et de leur expérience 12 à 15 mois après l’obtention du diplôme.</div>
+                    <div class='landing-year-pill'>PROMOTION 2024 · 12 À 15 MOIS APRÈS LE DIPLÔME</div>
+                </div>
+                <div class='landing-hero-right'>
+                    <div class='landing-hero-stat'>
+                        <div class='landing-hero-stat-value'>09</div>
+                        <div class='landing-hero-stat-label'>sections du questionnaire</div>
+                    </div>
+                    <div class='landing-hero-stat'>
+                        <div class='landing-hero-stat-value'>2024</div>
+                        <div class='landing-hero-stat-label'>promotion analysée</div>
+                    </div>
+                </div>
             </div>
-            """,
-            unsafe_allow_html=True
-        )
+            <div class='landing-strategic-line'>Des résultats descriptifs structurés selon le questionnaire, pour relier parcours académique, emploi, adéquation formation-emploi, perspectives et appartenance à l’USJ.</div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        insight_card("Source", "Diplômés un an.xlsx", "Classeur Excel du module", USJ_BLUE)
+    with c2:
+        insight_card("Questionnaire", "9 sections", "Ordre du document Word", USJ_RED)
+    with c3:
+        insight_card("Statut", respondent_text, "Module descriptif initial", USJ_GOLD)
+
+    summary_box(
+        """
+        <b>Objectif du tableau de bord</b><br>
+        Présenter les résultats de l’enquête des diplômés 2024 dans la même expérience visuelle que le module Étudiants sortants :
+        page d’introduction, navigation analytique, cartes KPI, résultats par section, distributions détaillées et rapport synthétique.
+        Les bases conditionnelles seront affinées dans une étape ultérieure.
+        """,
+        color=USJ_BLUE,
+        background="#F7F9FC"
+    )
+
+    left, middle, right = st.columns([1, 2, 1])
+    with left:
+        if st.button("← Retour au portail", key="graduates_landing_back", use_container_width=True):
+            st.session_state["selected_portal_app"] = None
+            st.session_state["graduates_dashboard_started"] = False
+            st.rerun()
+    with middle:
+        if st.button("Accéder au tableau de bord", key="graduates_start_dashboard", use_container_width=True, type="primary"):
+            st.session_state["graduates_dashboard_started"] = True
+            st.rerun()
+
+
+def graduates_prepare_data():
+    file_path = find_graduates_one_year_file()
     if file_path is None:
         st.error("Le fichier « Diplômés un an.xlsx » est introuvable. Placez-le dans le même dossier que l’application Python.")
         st.stop()
-
     stat = os.stat(file_path)
     try:
         sheets = load_graduates_one_year_workbook(file_path, stat.st_mtime, stat.st_size)
     except Exception as exc:
         st.error(f"Impossible de lire « {os.path.basename(file_path)} » : {exc}")
         st.stop()
-
     if not sheets:
         st.warning("Le classeur ne contient aucune feuille exploitable.")
         st.stop()
-
     sheet_names = list(sheets.keys())
     selected_sheet = st.sidebar.selectbox("Feuille Excel", sheet_names, key="graduates_sheet_selector") if len(sheet_names) > 1 else sheet_names[0]
     data = sheets[selected_sheet].copy()
+    return data, selected_sheet
 
-    # Initial filters. More conditional filters will be added in the next iteration.
-    st.sidebar.markdown("### Filtres – Diplômés un an")
-    filter_candidates = []
+
+def graduates_apply_sidebar_filters(data):
+    st.sidebar.markdown("### Filtres")
+    filtered = data.copy()
+    candidates = []
     for col in data.columns:
         norm = _graduates_normalize(col)
         if any(k in norm for k in ["genre", "faculte", "institut", "campus", "niveau", "cursus", "promotion", "annee"]):
-            values = graduates_clean_series(data[col]).dropna().unique().tolist()
+            values = graduates_clean_series(data[col]).dropna().astype(str).unique().tolist()
             if 1 < len(values) <= 80:
-                filter_candidates.append(col)
-    for col in filter_candidates[:6]:
+                candidates.append(col)
+    for col in candidates[:6]:
         options = sorted(graduates_clean_series(data[col]).dropna().astype(str).unique().tolist())
         selected = st.sidebar.multiselect(col, options, key=f"grad_filter_{re.sub(r'[^A-Za-z0-9]+','_',col)}")
         if selected:
-            data = data[graduates_clean_series(data[col]).astype(str).isin(selected)]
+            filtered = filtered[graduates_clean_series(filtered[col]).astype(str).isin(selected)]
+    return filtered
 
+
+def graduates_build_section_map(data):
     question_columns = [c for c in data.columns if not graduates_is_administrative(c)]
     section_map = {section: [] for section in GRADUATES_ONE_YEAR_SECTIONS}
     for col in question_columns:
         section_map[graduates_question_section(col)].append(col)
+    return question_columns, section_map
 
-    sections_available = [s for s in GRADUATES_ONE_YEAR_SECTIONS if section_map[s]]
-    selected_section = st.sidebar.radio("Section du questionnaire", ["Vue générale"] + sections_available, key="graduates_section_selector")
 
+def graduates_overview_page(data, selected_sheet, question_columns, section_map):
+    section_header(
+        "Vue générale des indicateurs",
+        "Synthèse descriptive de l’enquête Diplômés un an, promotion 2024."
+    )
+    sections_available = [sec for sec in GRADUATES_ONE_YEAR_SECTIONS if section_map[sec]]
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Répondants", f"{len(data):,}")
-    c2.metric("Questions détectées", f"{len(question_columns):,}")
-    c3.metric("Sections disponibles", f"{len(sections_available):,}")
-    c4.metric("Feuille", selected_sheet)
+    with c1: insight_card("Répondants", f"{len(data):,}", "Base filtrée", USJ_BLUE)
+    with c2: insight_card("Questions", len(question_columns), "Variables analysées", USJ_RED)
+    with c3: insight_card("Sections", len(sections_available), "Structure du questionnaire", USJ_GOLD)
+    with c4: insight_card("Promotion", "2024", "12 à 15 mois après", USJ_GREEN)
 
-    if selected_section == "Vue générale":
-        st.markdown("### Organisation du questionnaire")
-        overview_rows = [{"Section": sec, "Questions détectées": len(section_map[sec])} for sec in sections_available]
-        overview = pd.DataFrame(overview_rows)
-        fig = px.bar(overview, x="Questions détectées", y="Section", orientation="h", text="Questions détectées", color="Questions détectées", color_continuous_scale=[[0, "#EAF2FF"], [1, USJ_BLUE]])
-        fig.update_layout(coloraxis_showscale=False, xaxis_title="Nombre de variables", yaxis_title="", margin=dict(l=360, r=50, t=30, b=50))
-        fig.update_xaxes(showgrid=False)
-        fig.update_yaxes(showgrid=False, categoryorder="array", categoryarray=overview["Section"].tolist()[::-1])
-        theme_layout(fig, height=max(470, len(overview) * 55 + 130), showlegend=False)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key="graduates_sections_overview")
-        st.info("Cette première version respecte l’ordre du questionnaire et présente les résultats descriptifs. Les règles détaillées des questions conditionnelles seront ajoutées lors de la prochaine étape.")
+    summary_box(
+        """
+        Cette vue reprend les codes visuels du tableau de bord Étudiants sortants. Elle organise les données de l’enquête
+        selon les sections du questionnaire : parcours à l’USJ, emploi, adéquation emploi-formation, recherche d’emploi,
+        perspectives, insertion professionnelle, appartenance et profil des diplômés.
+        """,
+        color=USJ_BLUE,
+        background="#F7F9FC"
+    )
+
+    rows=[]
+    for sec in sections_available:
+        cols=section_map[sec]
+        answered=sum(int(graduates_clean_series(data[c]).notna().sum()) for c in cols)
+        possible=max(1,len(data)*len(cols))
+        rows.append({"Section":sec,"Questions":len(cols),"Complétude (%)":answered/possible*100})
+    overview=pd.DataFrame(rows)
+    fig=px.bar(overview.sort_values("Complétude (%)",ascending=True),x="Complétude (%)",y="Section",orientation="h",text="Complétude (%)",color="Complétude (%)",color_continuous_scale=[[0,"#EAF2FF"],[0.55,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["Questions"])
+    fig.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>Complétude : %{x:.1f}%<br>Questions : %{customdata[0]}<extra></extra>")
+    fig.update_layout(title="Complétude des réponses par section",coloraxis_showscale=False,xaxis_title="Pourcentage",yaxis_title="",margin=dict(l=390,r=80,t=80,b=50))
+    fig.update_xaxes(showgrid=False,ticksuffix="%",range=[0,105]); fig.update_yaxes(showgrid=False,automargin=True)
+    theme_layout(fig,height=max(520,55*len(overview)+150),showlegend=False)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_overview_chart")
+
+
+def graduates_all_questions_page(data, question_columns):
+    section_header(
+        "Résultats descriptifs de toutes les questions",
+        "Présentation descriptive question par question, dans l’ordre des variables du fichier Excel."
+    )
+    summary_box(
+        """
+        Chaque bloc reprend la présentation institutionnelle utilisée dans Étudiants sortants : titre de la question,
+        base valide, données manquantes, graphique en pourcentage et effectifs. Les questions conditionnelles seront ajustées ultérieurement.
+        """,
+        color=USJ_BLUE,
+        background="#F7F9FC"
+    )
+    for idx,col in enumerate(question_columns,start=1):
+        graduates_render_distribution(data,col,f"grad_all_{idx}")
+
+
+def graduates_sections_page(data, section_map):
+    section_header(
+        "Résultats descriptifs par section",
+        "Analyse structurée selon l’ordre et les grands chapitres du questionnaire Diplômés 2024."
+    )
+    available=[s for s in GRADUATES_ONE_YEAR_SECTIONS if section_map[s]]
+    selected=st.selectbox("Choisir une section du questionnaire",available,key="graduates_section_page_selector")
+    cols=section_map[selected]
+    c1,c2,c3=st.columns(3)
+    with c1: insight_card("Section",selected,"Chapitre du questionnaire",USJ_BLUE)
+    with c2: insight_card("Questions",len(cols),"Variables détectées",USJ_GOLD)
+    with c3: insight_card("Répondants",len(data),"Base filtrée",USJ_GREEN)
+    summary_box(f"La section <b>{html_escape(selected)}</b> contient <b>{len(cols)}</b> variable(s) présentée(s) ci-dessous.",color=USJ_BLUE,background="#F7F9FC")
+    for idx,col in enumerate(cols,start=1):
+        graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{idx}")
+
+
+def graduates_report_page(data, question_columns, section_map):
+    section_header(
+        "Rapport synthétique imprimable",
+        "Résumé institutionnel des principaux résultats descriptifs de l’enquête Diplômés un an."
+    )
+    c1,c2,c3=st.columns(3)
+    with c1: insight_card("Répondants",len(data),"Base filtrée",USJ_BLUE)
+    with c2: insight_card("Questions",len(question_columns),"Variables analysées",USJ_RED)
+    with c3: insight_card("Promotion","2024","12 à 15 mois après",USJ_GOLD)
+    for sec in GRADUATES_ONE_YEAR_SECTIONS:
+        cols=section_map[sec]
+        if not cols: continue
+        st.markdown(f"### {sec}")
+        report=[]
+        for col in cols:
+            valid=graduates_clean_series(data[col]).dropna()
+            if valid.empty: continue
+            top=valid.value_counts().index[0]
+            pct=valid.value_counts(normalize=True).iloc[0]*100
+            report.append({"Question":col,"N valide":len(valid),"Réponse la plus fréquente":str(top),"Pourcentage":f"{pct:.2f}%"})
+        if report:
+            st.dataframe(pd.DataFrame(report),use_container_width=True,hide_index=True)
+
+
+def render_graduates_one_year_module():
+    if "graduates_dashboard_started" not in st.session_state:
+        st.session_state["graduates_dashboard_started"] = False
+
+    if not st.session_state["graduates_dashboard_started"]:
+        render_graduates_one_year_landing_page()
         return
 
-    st.markdown(f"## {selected_section}")
-    section_columns = section_map[selected_section]
-    st.caption(f"{len(section_columns)} variable(s) détectée(s), affichée(s) dans l’ordre du fichier Excel.")
-    for idx, col in enumerate(section_columns, start=1):
-        graduates_render_distribution(data, col, f"grad_{sections_available.index(selected_section)}_{idx}_{abs(hash(col))}")
+    with st.sidebar:
+        if st.button("← Retour au portail",key="graduates_sidebar_back",use_container_width=True):
+            st.session_state["selected_portal_app"] = None
+            st.session_state["graduates_dashboard_started"] = False
+            st.rerun()
+        st.markdown("## Diplômés un an")
+        st.caption("Promotion 2024 · 12 à 15 mois après le diplôme")
+
+    data,selected_sheet=graduates_prepare_data()
+    data=graduates_apply_sidebar_filters(data)
+    question_columns,section_map=graduates_build_section_map(data)
+
+    pages=[
+        "Vue générale des indicateurs",
+        "Résultats descriptifs de toutes les questions",
+        "Résultats descriptifs par section",
+        "Rapport synthétique imprimable",
+    ]
+    page=st.sidebar.radio("Navigation",pages,key="graduates_navigation")
+
+    st.markdown(
+        f"""
+        <div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:20px 24px;margin-bottom:18px;'>
+            <div style='font-size:12px;font-weight:900;letter-spacing:1.2px;color:#E6EAFF;'>ENQUÊTE DIPLÔMÉS 2024</div>
+            <div style='font-size:26px;font-weight:900;margin-top:4px;'>Diplômés un an</div>
+            <div style='font-size:14px;color:#F1F3FF;margin-top:5px;'>Résultats 12 à 15 mois après l’obtention du diplôme · Feuille : {html_escape(selected_sheet)}</div>
+        </div>
+        """,unsafe_allow_html=True
+    )
+
+    if page==pages[0]: graduates_overview_page(data,selected_sheet,question_columns,section_map)
+    elif page==pages[1]: graduates_all_questions_page(data,question_columns)
+    elif page==pages[2]: graduates_sections_page(data,section_map)
+    elif page==pages[3]: graduates_report_page(data,question_columns,section_map)
+
 
 if "selected_portal_app" not in st.session_state:
     st.session_state["selected_portal_app"] = None
