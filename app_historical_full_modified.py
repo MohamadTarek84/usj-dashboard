@@ -12034,6 +12034,94 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         unsafe_allow_html=True
     )
 
+def graduates_is_18a_channel(column_name):
+    return bool(re.match(r"^\s*18A_[a-j](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
+
+
+def render_graduates_18a_channels_summary(data):
+    """Summary of Q18A channels, ranked by percentage of Oui before detailed items."""
+    parent_col = None
+    for candidate in data.columns:
+        if _graduates_normalize(candidate).startswith(_graduates_normalize("13A-")):
+            parent_col = candidate
+            break
+    if parent_col is None:
+        return
+
+    parent_values = data[parent_col].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip())
+    eligible = data.loc[parent_values.notna()].copy()
+    rows = []
+
+    for code in list("abcdefghij"):
+        prefix = f"18A_{code}-"
+        col = next((candidate for candidate in data.columns if _graduates_normalize(candidate).startswith(_graduates_normalize(prefix))), None)
+        if col is None:
+            continue
+        values = eligible[col].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip())
+        valid = values.dropna()
+        valid_n = int(len(valid))
+        if valid_n == 0:
+            continue
+        yes_n = int(valid.map(lambda value: _graduates_normalize(value).startswith("oui")).sum())
+        yes_pct = yes_n / valid_n * 100
+        label = str(col).split(":", 1)[-1].strip() if ":" in str(col) else re.sub(r"^\s*18A_[a-j]-\s*", "", str(col), flags=re.IGNORECASE).strip()
+        rows.append({"Canal": label, "Oui (%)": yes_pct, "N Oui": yes_n, "N valide": valid_n})
+
+    summary = pd.DataFrame(rows)
+    if summary.empty:
+        return
+    summary = summary.sort_values("Oui (%)", ascending=True).reset_index(drop=True)
+
+    st.markdown(
+        f"""
+        <div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:26px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'>
+            <div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>VUE GÉNÉRALE</div>
+            <div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Canaux d’accès à votre emploi actuel : pourcentage de réponses « Oui »</div>
+            <div style='font-size:14px;color:#667085;margin-top:8px;'>Les canaux sont classés du pourcentage le plus élevé au plus faible parmi les répondants concernés par la question 13A.</div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=summary["Canal"],
+        x=summary["Oui (%)"],
+        orientation="h",
+        name="Oui",
+        marker=dict(color=USJ_BLUE),
+        customdata=summary[["N Oui", "N valide"]].to_numpy(),
+        hovertemplate="<b>%{y}</b><br>Oui : %{x:.2f}%<br>n Oui = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"
+    ))
+
+    for _, row in summary.iterrows():
+        fig.add_annotation(
+            x=float(row["Oui (%)"]),
+            y=row["Canal"],
+            text=f"<b>{row['Oui (%)']:.2f}%</b>  <b>(n = {int(row['N Oui'])})</b>",
+            showarrow=False,
+            xanchor="left",
+            xshift=8,
+            font=dict(family="Candara, Arial", size=15, color=USJ_BLUE),
+            align="left"
+        )
+
+    max_pct = float(summary["Oui (%)"].max())
+    x_axis_max = min(100.0, max(10.0, max_pct * 1.18))
+    fig.update_layout(
+        title=dict(text="Canaux d’accès à l’emploi actuel : réponses « Oui »", font=dict(family="Candara, Arial", size=22, color=USJ_BLUE)),
+        xaxis_title="Pourcentage des réponses valides",
+        yaxis_title="",
+        showlegend=False,
+        margin=dict(l=420, r=180, t=80, b=55),
+        font=dict(family="Candara, Arial", color=USJ_TEXT)
+    )
+    fig.update_xaxes(range=[0, x_axis_max], ticksuffix="%", showgrid=False, zeroline=False)
+    fig.update_yaxes(showgrid=False, automargin=True)
+    theme_layout(fig, height=max(620, 52 * len(summary) + 175), showlegend=False)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key="graduates_18a_channels_summary")
+
+
 def graduates_render_section_header(title, subtitle=""):
     st.markdown(f"""
     <div style='background:linear-gradient(135deg,#F7F9FC 0%,#EEF4FF 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_BLUE};border-radius:20px;padding:20px 22px;margin:30px 0 15px 0;box-shadow:0 6px 18px rgba(0,27,117,0.07);font-family:Candara,Arial,sans-serif;'>
@@ -12091,7 +12179,11 @@ def graduates_all_questions_page(data, question_columns, section_map):
         for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
             if not subcols: continue
             graduates_render_section_header(subtitle,"")
+            summary_18a_rendered = False
             for col in subcols:
+                if not summary_18a_rendered and graduates_is_18a_channel(col):
+                    render_graduates_18a_channels_summary(data)
+                    summary_18a_rendered = True
                 render_graduates_exit_style_single_result(col,col,data,len(data))
         return
 
@@ -12120,7 +12212,12 @@ def graduates_sections_page(data, section_map):
         for subtitle,subcols in groups:
             if not subcols: continue
             st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
-            for idx,col in enumerate(subcols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
+            summary_18a_rendered = False
+            for idx,col in enumerate(subcols,start=1):
+                if not summary_18a_rendered and graduates_is_18a_channel(col):
+                    render_graduates_18a_channels_summary(data)
+                    summary_18a_rendered = True
+                render_graduates_exit_style_single_result(col, col, data, len(data))
     else:
         for idx,col in enumerate(cols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
 
