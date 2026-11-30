@@ -11040,7 +11040,6 @@ GRADUATES_ONE_YEAR_SECTIONS = [
     "VI- Service de l’insertion professionnelle de l’USJ",
     "VII- Appartenance à la communauté de l’USJ",
     "VIII- Mieux vous connaître",
-    "IX- Propositions et commentaires",
 ]
 
 
@@ -11607,15 +11606,39 @@ def graduates_render_profile(data):
             render_graduates_exit_style_single_result(display, col, data, len(data))
 
 
+GRADUATES_EXCLUDED_RESULT_PREFIXES = [
+    "8A-", "10Aa-", "10Aa_code4", "10Ab-", "11A_autres-", "12Aa_autres-", "12Ab_autres-",
+    "8B-", "10Ba-", "10Ca_code", "10Bb-", "11B_autres-", "12Ba_autres-", "12Bb_autres-",
+    "14A_x-", "14A_autres-", "18A_autres-", "19A_USD-", "19A_corrigé-", "19A-",
+    "19ADEVISE_corrigé-", "19ADEVISE-", "19ADEVISE_autres-", "20A_autres-",
+    "14B_autres-", "18B_autres-", "19C_USD-", "19B-", "19BDEVISE-", "19BDEVISE_autres-",
+    "20B_autres-", "23-", "28_autres-", "29_autres-", "30OUI_autres-", "33_autres-",
+    "46NON-", "46OUI_autres-", "48a-", "48b-", "52INSTIT-", "53NON-", "53b_autres-",
+    "55OUI_autres-",
+]
+
+def graduates_should_exclude_result(column_name):
+    normalized = _graduates_normalize(column_name)
+    for prefix in GRADUATES_EXCLUDED_RESULT_PREFIXES:
+        if normalized.startswith(_graduates_normalize(prefix)):
+            return True
+    q = graduates_extract_question_number(column_name)
+    return q is not None and q >= 58
+
 def graduates_build_section_map(data):
     profile = graduates_profile_columns(data)
     profile_actual = set(profile.values())
-    question_columns = [c for c in data.columns if c not in profile_actual and graduates_extract_question_number(c) is not None]
+    question_columns = [
+        c for c in data.columns
+        if c not in profile_actual
+        and graduates_extract_question_number(c) is not None
+        and not graduates_should_exclude_result(c)
+    ]
     section_map = {section: [] for section in GRADUATES_ONE_YEAR_SECTIONS}
     section_map["Profil des répondants"] = list(profile.values())
     for col in question_columns:
         section = graduates_question_section(col)
-        if section in section_map:
+        if section in section_map and not graduates_should_exclude_result(col):
             section_map[section].append(col)
     return question_columns, section_map
 
