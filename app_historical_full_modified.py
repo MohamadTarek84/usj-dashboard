@@ -11824,6 +11824,13 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     if question_col not in df_original.columns and question_col not in original_filtered.columns:
         return
 
+    # Q7 only: blanks represent 0 emplois, not missing data.
+    q7_zero_imputation = bool(re.match(r"^\s*7(?:_|-)", str(question_col).strip(), flags=re.IGNORECASE))
+    if q7_zero_imputation and question_col in original_filtered.columns:
+        original_filtered = original_filtered.copy()
+        original_filtered[question_col] = original_filtered[question_col].map(_clean_value).fillna("0")
+        df_original = original_filtered
+
     if coded_filter_data is not None:
         selected_series, eligible_index, non_applicable_n, parent_col = get_applicable_response_series(
             df_original,
@@ -11851,6 +11858,16 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         if question_col not in original_filtered.columns:
             return
         dist = _build_distribution(original_filtered, question_col)
+        if q7_zero_imputation and not dist.empty:
+            def _q7_label(value):
+                try:
+                    number = float(str(value).replace(",", "."))
+                    return str(int(number)) if number.is_integer() else str(number)
+                except Exception:
+                    return str(value)
+            dist["Réponse"] = dist["Réponse"].map(_q7_label)
+            dist = dist.groupby("Réponse", as_index=False)["N"].sum()
+            dist["Pourcentage"] = dist["N"] / dist["N"].sum() * 100
         valid_n = int(original_filtered[question_col].map(_clean_value).dropna().shape[0])
         missing_n = int(total_n - valid_n)
         missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
