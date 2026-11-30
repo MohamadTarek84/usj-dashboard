@@ -11249,68 +11249,266 @@ def graduates_render_distribution(data, column_name, key_prefix):
             st.caption(f"Les 30 réponses les plus fréquentes sont affichées sur {unique_n} réponses distinctes.")
 
 
-def render_graduates_one_year_landing_page():
-    """Introduction for Diplômés un an, aligned with the Exit Students landing experience."""
-    file_path = find_graduates_one_year_file()
-    respondent_text = "Données prêtes à être chargées" if file_path else "Fichier Excel à ajouter"
+def render_graduates_one_year_landing_page(grad_data):
+    years_label = "Promotion 2024" if LANG == "Français" else "Class of 2024"
+    total_respondents = f"{len(grad_data):,}".replace(",", " ")
+    question_count = len([c for c in grad_data.columns if not graduates_is_administrative(c)])
 
-    st.markdown(
+    # Use the UAQ/USJ institutional logo as a standalone visual element, not inside a box.
+    logo_candidates = ["LogoUAQ.png", "USJ LOGO 150.png", "usj_logo.png"]
+    logo_path = next((lp for lp in logo_candidates if os.path.exists(lp)), None)
+    logo_html = ""
+    if logo_path:
+        try:
+            with open(logo_path, "rb") as f:
+                encoded_logo = base64.b64encode(f.read()).decode("utf-8")
+            logo_html = f"""
+            <div class='landing-logo-strip'>
+                <img src='data:image/png;base64,{encoded_logo}' class='landing-logo-clean' />
+            </div>
+            """
+        except Exception:
+            logo_html = ""
+
+    if LANG == "Français":
+        hero_kicker = "DIPLÔMÉS UN AN ANALYTICS 2024"
+        strategic_line = "Une solution décisionnelle qui transforme les réponses collectées en actions institutionnelles mesurables, comparables et directement exploitables."
+        platform_scope = "Cette plateforme consolide les résultats de l’enquête Diplômés un an sur plusieurs années afin de donner une lecture claire de l’expérience des diplômés, des services universitaires, des infrastructures, de l’accompagnement, de l’insertion professionnelle et de la satisfaction globale."
+        problem_title = "Pourquoi cette plateforme est stratégique ?"
+        problem_text = "Les enquêtes Diplômés un an contiennent des informations précieuses, mais elles deviennent difficiles à exploiter lorsqu’elles restent dispersées dans des fichiers Excel, des tableaux séparés ou des rapports statiques. La plateforme centralise ces données, structure les résultats, corrige les bases applicables des questions conditionnelles et permet une lecture rapide des signaux importants pour la gouvernance universitaire."
+        decision_title = "Ce qu’elle permet de décider"
+        decision_text = "Elle aide à identifier ce qui fonctionne, ce qui doit être amélioré et ce qui évolue dans le temps. Les responsables peuvent comparer les résultats par année, faculté, campus, niveau ou genre, repérer les différences significatives et transformer les constats en priorités d’action concrètes."
+        value_title = "Valeur ajoutée pour l’USJ"
+        value_items = [
+            ("Lecture institutionnelle", "Une vue consolidée et lisible de l’expérience des diplômés, utile pour les directions, les facultés, les services et les instances qualité."),
+            ("Insertion professionnelle", "Une lecture claire de l’emploi, de la recherche d’emploi et des situations d’inactivité de la promotion 2024."),
+            ("Résultats bruts maîtrisés", "Une présentation question par question avant le calcul des scores, afin de conserver la transparence analytique."),
+            ("Questions conditionnelles", "Des dénominateurs corrigés pour éviter de considérer les répondants non concernés comme des données manquantes."),
+            ("Statistiques inférentielles", "Des tests adaptés pour comparer les réponses selon le genre, la faculté, le campus et le niveau."),
+            ("Pilotage de l’amélioration", "Des signaux clairs pour prioriser les actions, suivre les progrès et documenter les décisions institutionnelles."),
+        ]
+        modules_title = "Ce que l’utilisateur peut explorer"
+        modules = [
+            ("01", "Résultats descriptifs", "Visualiser toutes les questions d’une section, avec fréquences, pourcentages, bases applicables et indicateurs positifs pour les échelles."),
+            ("02", "Comparaison historique", "Comparer les distributions des réponses entre les trois années, avec tableaux interactifs et lecture des tendances."),
+            ("03", "Statistiques inférentielles", "Comparer les réponses entre groupes et repérer les différences statistiquement significatives sans alourdir la lecture principale."),
+            ("04", "Indicateurs de synthèse", "Consulter les KPI principaux de satisfaction, recommandation, services, infrastructures et expérience académique."),
+            ("05", "Facteurs clés", "Identifier les dimensions les plus liées à la satisfaction globale et à la recommandation."),
+            ("06", "Rapport imprimable", "Préparer une synthèse utilisable pour les réunions, les comités qualité et les discussions institutionnelles."),
+        ]
+        audience_title = "À qui s’adresse la plateforme ?"
+        audience_items = ["Direction et gouvernance", "Assurance qualité", "Facultés et instituts", "Services étudiants", "Responsables académiques", "Cellules d’amélioration continue"]
+        tutorial_steps = [
+            "Choisissez la langue de l’interface : Français ou English.",
+            "Entrez dans le tableau de bord pour accéder aux filtres et aux modules analytiques.",
+            "Commencez par les résultats descriptifs afin de comprendre les réponses brutes sans agrégation prématurée.",
+            "Utilisez la comparaison historique pour observer les tendances, les stabilités et les ruptures entre les années.",
+            "Consultez les statistiques inférentielles lorsque vous voulez vérifier si les différences entre groupes sont significatives.",
+            "Terminez par les indicateurs et facteurs clés pour transformer l’analyse en priorités d’amélioration.",
+        ]
+        evidence_title = "Une plateforme pensée pour la décision"
+        evidence_text = "L’objectif n’est pas seulement de visualiser des résultats. L’objectif est de soutenir une culture de décision fondée sur les données : comprendre, comparer, expliquer, prioriser et agir."
+        enter_label = tr("enter_dashboard")
+    else:
+        hero_kicker = "DIPLÔMÉS UN AN ANALYTICS 2024"
+        strategic_line = "A decision-support solution that transforms collected responses into measurable, comparable and directly actionable institutional decisions."
+        platform_scope = "This platform consolidates One-Year Graduates Survey results across multiple years to provide a clear reading of graduate experience, university services, infrastructure, support, employability and overall satisfaction."
+        problem_title = "Why this platform is strategic"
+        problem_text = "Exit surveys contain valuable institutional intelligence, but they become difficult to use when they remain scattered across Excel files, separate tables or static reports. The platform centralizes the data, structures the results, corrects applicable bases for conditional questions and makes key signals immediately readable for university governance."
+        decision_title = "What it helps decide"
+        decision_text = "It helps identify what works, what needs improvement and what changes over time. Decision-makers can compare results by year, faculty, campus, level or gender, detect significant differences and translate evidence into concrete action priorities."
+        value_title = "Added value for USJ"
+        value_items = [
+            ("Institutional reading", "A consolidated and readable view of graduate experience for leadership, faculties, services and quality assurance bodies."),
+            ("Historical comparison", "A clear comparison of the 2024 class, 12 to 15 months after graduation results without mixing annual respondent bases."),
+            ("Controlled raw results", "Question-by-question presentation before score calculation, preserving analytical transparency."),
+            ("Conditional questions", "Correct denominators to avoid treating non-applicable respondents as missing data."),
+            ("Inferential statistics", "Appropriate tests to compare responses by gender, faculty, campus and level."),
+            ("Improvement steering", "Clear signals to prioritize actions, monitor progress and document institutional decisions."),
+        ]
+        modules_title = "What users can explore"
+        modules = [
+            ("01", "Descriptive results", "Explore all questions within a section, with frequencies, percentages, applicable bases and positive indicators for scale questions."),
+            ("02", "Historical comparison", "Compare response distributions across the three years through interactive tables and trend-oriented reading."),
+            ("03", "Inferential statistics", "Compare responses between groups and identify statistically significant differences without overloading the main page."),
+            ("04", "Overview indicators", "Review core KPIs for satisfaction, recommendation, services, infrastructure and academic experience."),
+            ("05", "Key drivers", "Identify the dimensions most strongly linked to overall satisfaction and recommendation."),
+            ("06", "Printable report", "Prepare a synthetic output for meetings, quality committees and institutional discussions."),
+        ]
+        audience_title = "Who the platform is for"
+        audience_items = ["Leadership and governance", "Quality assurance", "Faculties and institutes", "Student services", "Academic managers", "Continuous improvement teams"]
+        tutorial_steps = [
+            "Choose the interface language: Français or English.",
+            "Enter the dashboard to access filters and analytical modules.",
+            "Start with descriptive results to understand raw responses before aggregation.",
+            "Use historical comparison to identify trends, stability and changes across years.",
+            "Use inferential statistics when you need to verify whether differences between groups are significant.",
+            "Finish with indicators and key drivers to translate analysis into improvement priorities.",
+        ]
+        evidence_title = "Designed for decision-making"
+        evidence_text = "The goal is not only to visualize results. The goal is to support a data-informed decision culture: understand, compare, explain, prioritize and act."
+        enter_label = tr("enter_dashboard")
+
+    value_cards_html = "".join(
         f"""
+        <div class='landing-value-card'>
+            <div class='landing-value-dot'></div>
+            <div class='landing-value-title'>{html_escape(title)}</div>
+            <div class='landing-value-text'>{html_escape(text)}</div>
+        </div>
+        """
+        for title, text in value_items
+    )
+
+    modules_html = "".join(
+        f"""
+        <div class='landing-module'>
+            <div class='landing-module-number'>{num}</div>
+            <div>
+                <div class='landing-module-title'>{html_escape(title)}</div>
+                <div class='landing-module-text'>{html_escape(text)}</div>
+            </div>
+        </div>
+        """
+        for num, title, text in modules
+    )
+
+    audience_html = "".join(
+        f"<span class='landing-audience-chip'>{html_escape(item)}</span>"
+        for item in audience_items
+    )
+
+    tutorial_html = "".join(
+        f"<div class='tutorial-step'><span class='tutorial-step-number'>{i}</span><span>{html_escape(step)}</span></div>"
+        for i, step in enumerate(tutorial_steps, start=1)
+    )
+
+    landing_html = textwrap.dedent(f"""
+<style>
+        .landing-shell {{font-family: Candara, Arial, sans-serif;}}
+        .landing-logo-strip {{display:flex;justify-content:flex-end;align-items:center;margin:2px 2px 14px 0;}}
+        .landing-logo-clean {{height:92px;max-width:360px;object-fit:contain;}}
+        .landing-hero {{
+            position: relative;
+            overflow: hidden;
+            background:
+                radial-gradient(circle at 90% 8%, rgba(199,34,67,0.28), transparent 23%),
+                radial-gradient(circle at 72% 82%, rgba(184,164,139,0.30), transparent 31%),
+                linear-gradient(135deg, {USJ_BLUE} 0%, #232B69 46%, #151B4F 100%);
+            border-radius: 34px;
+            padding: 48px 52px;
+            color: white;
+            box-shadow: 0 22px 52px rgba(35,43,105,0.28);
+            margin-top: 8px;
+            margin-bottom: 26px;
+        }}
+        .landing-hero:after {{content:"";position:absolute;right:-160px;top:-160px;width:420px;height:420px;border-radius:999px;border:1px solid rgba(255,255,255,0.13);}}
+        .landing-hero-content {{position:relative;z-index:1;max-width:1120px;}}
+        .landing-badge {{display:inline-block;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.28);color:white;padding:9px 16px;border-radius:999px;font-size:14px;font-weight:900;margin-bottom:18px;}}
+        .landing-kicker {{font-size:15px;font-weight:950;letter-spacing:0.11em;text-transform:uppercase;color:#E8D9C7;margin-bottom:10px;}}
+        .landing-title {{font-size:50px;line-height:1.10;font-weight:950;margin:0 0 18px 0;color:white;max-width:1050px;}}
+        .landing-subtitle {{font-size:20px;line-height:1.65;max-width:1100px;color:rgba(255,255,255,0.94);margin-bottom:12px;}}
+        .landing-strategic-line {{font-size:16px;line-height:1.55;color:#F3E7DA;font-weight:850;margin-bottom:26px;max-width:1050px;}}
+        .landing-stat-grid {{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:900px;}}
+        .landing-stat {{background:rgba(255,255,255,0.13);border:1px solid rgba(255,255,255,0.23);border-radius:20px;padding:16px 18px;backdrop-filter:blur(8px);}}
+        .landing-stat-value {{font-size:28px;font-weight:950;color:white;line-height:1.25;}}
+        .landing-stat-label {{font-size:13px;color:rgba(255,255,255,0.84);margin-top:6px;font-weight:750;}}
+        .landing-section-grid {{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:22px 0;}}
+        .landing-info-panel {{background:#FFFFFF;border:1px solid #DDE5F0;border-radius:26px;padding:27px 30px;box-shadow:0 10px 28px rgba(35,43,105,0.08);}}
+        .landing-info-panel.gold {{border-left:8px solid {USJ_GOLD};}}
+        .landing-info-panel.red {{border-left:8px solid {USJ_RED};}}
+        .landing-panel-title {{font-size:25px;font-weight:950;color:{USJ_BLUE};margin-bottom:12px;}}
+        .landing-panel-text {{font-size:16px;line-height:1.78;color:{USJ_TEXT};}}
+        .landing-value-grid {{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:22px 0 24px 0;}}
+        .landing-value-card {{background:#FFFFFF;border:1px solid #DDE5F0;border-radius:22px;padding:22px;min-height:188px;box-shadow:0 8px 22px rgba(35,43,105,0.07);transition:all 0.18s ease;}}
+        .landing-value-card:hover {{transform:translateY(-3px);box-shadow:0 14px 30px rgba(35,43,105,0.12);}}
+        .landing-value-dot {{width:34px;height:6px;border-radius:999px;background:linear-gradient(90deg,{USJ_BLUE},{USJ_RED},{USJ_GOLD});margin-bottom:16px;}}
+        .landing-value-title {{color:{USJ_BLUE};font-size:20px;font-weight:950;margin-bottom:9px;}}
+        .landing-value-text {{color:#5F6B7A;font-size:15px;line-height:1.58;}}
+        .landing-module-panel {{background:linear-gradient(135deg,#FFFFFF 0%,#F8FAFE 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_BLUE};border-radius:26px;padding:27px 30px;box-shadow:0 10px 28px rgba(35,43,105,0.08);}}
+        .landing-module-grid {{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;}}
+        .landing-module {{display:flex;gap:14px;background:#FFFFFF;border:1px solid #E4EAF4;border-radius:18px;padding:17px 18px;}}
+        .landing-module-number {{width:40px;height:40px;border-radius:12px;background:{USJ_BLUE};color:white;font-weight:950;display:flex;align-items:center;justify-content:center;flex:0 0 40px;}}
+        .landing-module-title {{font-size:17px;font-weight:950;color:{USJ_BLUE};margin-bottom:5px;}}
+        .landing-module-text {{font-size:14px;line-height:1.52;color:#5F6B7A;}}
+        .landing-audience-box {{background:#FFFFFF;border:1px solid #DDE5F0;border-radius:26px;padding:25px 28px;box-shadow:0 10px 28px rgba(35,43,105,0.08);margin:22px 0;}}
+        .landing-audience-chips {{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;}}
+        .landing-audience-chip {{display:inline-flex;align-items:center;border:1px solid #DDE5F0;background:#F7F8FC;border-radius:999px;padding:9px 13px;color:{USJ_BLUE};font-weight:850;font-size:14px;}}
+        .tutorial-box {{background:linear-gradient(135deg,#FFFFFF 0%,#F7F8FC 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_RED};border-radius:26px;padding:27px 30px;margin-top:22px;box-shadow:0 10px 28px rgba(35,43,105,0.08);}}
+        .tutorial-step {{display:flex;gap:12px;align-items:flex-start;margin:13px 0;color:{USJ_TEXT};font-size:16px;line-height:1.45;}}
+        .tutorial-step-number {{background:{USJ_BLUE};color:white;width:30px;height:30px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-weight:950;flex:0 0 30px;}}
+        @media (max-width: 900px) {{
+            .landing-section-grid, .landing-value-grid, .landing-module-grid {{grid-template-columns:1fr;}}
+            .landing-stat-grid {{grid-template-columns:1fr;}}
+            .landing-title {{font-size:36px;}}
+            .landing-logo-clean {{height:74px;}}
+        }}
+        </style>
         <div class='landing-shell'>
+            {logo_html}
             <div class='landing-hero'>
-                <div class='landing-hero-left'>
-                    <div class='landing-kicker'>GRADUATE OUTCOMES ANALYTICS · PROMOTION 2024</div>
-                    <div class='landing-title'>Enquête Diplômés un an</div>
-                    <div class='landing-subtitle'>Une lecture institutionnelle du devenir des diplômés, de leur insertion professionnelle et de leur expérience 12 à 15 mois après l’obtention du diplôme.</div>
-                    <div class='landing-year-pill'>PROMOTION 2024 · 12 À 15 MOIS APRÈS LE DIPLÔME</div>
-                </div>
-                <div class='landing-hero-right'>
-                    <div class='landing-hero-stat'>
-                        <div class='landing-hero-stat-value'>09</div>
-                        <div class='landing-hero-stat-label'>sections du questionnaire</div>
-                    </div>
-                    <div class='landing-hero-stat'>
-                        <div class='landing-hero-stat-value'>2024</div>
-                        <div class='landing-hero-stat-label'>promotion analysée</div>
+                <div class='landing-hero-content'>
+                    <div class='landing-badge'>{html_escape(tr('landing_badge'))}</div>
+                    <div class='landing-kicker'>{html_escape(hero_kicker)}</div>
+                    <div class='landing-title'>{html_escape(('Transformez les réponses des Diplômés un an en décisions stratégiques' if LANG == 'Français' else 'Turn One-Year Graduate feedback into strategic decisions'))}</div>
+                    <div class='landing-subtitle'>{html_escape(('Une plateforme interactive pour comprendre le devenir des diplômés 12 à 15 mois après le diplôme, analyser leur insertion professionnelle et appuyer les décisions institutionnelles avec des données fiables.' if LANG == 'Français' else 'An interactive platform to understand graduate outcomes 12 to 15 months after graduation, analyze professional integration and support institutional decisions with reliable data.'))}</div>
+                    <div class='landing-strategic-line'>{html_escape(strategic_line)}</div>
+                    <div class='landing-stat-grid'>
+                        <div class='landing-stat'><div class='landing-stat-value'>{html_escape(years_label)}</div><div class='landing-stat-label'>{html_escape(('Promotion analysée' if LANG == 'Français' else 'Class analyzed'))}</div></div>
+                        <div class='landing-stat'><div class='landing-stat-value'>{html_escape(total_respondents)}</div><div class='landing-stat-label'>{html_escape(tr('respondents'))}</div></div>
+                        <div class='landing-stat'><div class='landing-stat-value'>{html_escape(str(question_count))}</div><div class='landing-stat-label'>{html_escape(tr('questions'))}</div></div>
                     </div>
                 </div>
             </div>
-            <div class='landing-strategic-line'>Des résultats descriptifs structurés selon le questionnaire, pour relier parcours académique, emploi, adéquation formation-emploi, perspectives et appartenance à l’USJ.</div>
+            <div class='landing-section-grid'>
+                <div class='landing-info-panel gold'>
+                    <div class='landing-panel-title'>{html_escape(problem_title)}</div>
+                    <div class='landing-panel-text'>{html_escape(problem_text)}</div>
+                </div>
+                <div class='landing-info-panel red'>
+                    <div class='landing-panel-title'>{html_escape(decision_title)}</div>
+                    <div class='landing-panel-text'>{html_escape(decision_text)}</div>
+                </div>
+            </div>
+            <div class='landing-info-panel'>
+                <div class='landing-panel-title'>{html_escape(evidence_title)}</div>
+                <div class='landing-panel-text'>{html_escape(platform_scope)}<br><br>{html_escape(evidence_text)}</div>
+            </div>
+            <div class='landing-panel-title' style='margin-top:26px;'>{html_escape(value_title)}</div>
+            <div class='landing-value-grid'>{value_cards_html}</div>
+            <div class='landing-module-panel'>
+                <div class='landing-panel-title'>{html_escape(modules_title)}</div>
+                <div class='landing-module-grid'>{modules_html}</div>
+            </div>
+            <div class='landing-audience-box'>
+                <div class='landing-panel-title'>{html_escape(audience_title)}</div>
+                <div class='landing-panel-text'>{html_escape('La plateforme est conçue pour différents profils institutionnels qui ont besoin de lire rapidement les données, approfondir les résultats ou préparer des décisions documentées.' if LANG == 'Français' else 'The platform is designed for different institutional users who need to read data quickly, explore results in depth or prepare evidence-based decisions.')}</div>
+                <div class='landing-audience-chips'>{audience_html}</div>
+            </div>
+            <div class='tutorial-box'>
+                <div class='landing-panel-title'>{html_escape(tr('tutorial_title'))}</div>
+                {tutorial_html}
+            </div>
         </div>
-        """,
-        unsafe_allow_html=True
-    )
+""").strip()
+    # IMPORTANT: remove leading spaces before HTML tags. Otherwise Streamlit Markdown
+    # can interpret the block as preformatted code and display raw <div> markup.
+    landing_html = re.sub(r"\n[ \t]+<", "\n<", landing_html)
+    landing_html = re.sub(r"^[ \t]+<", "<", landing_html)
+    st.markdown(landing_html, unsafe_allow_html=True)
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        insight_card("Source", "Diplômés un an.xlsx", "Classeur Excel du module", USJ_BLUE)
-    with c2:
-        insight_card("Questionnaire", "9 sections", "Ordre du document Word", USJ_RED)
-    with c3:
-        insight_card("Statut", respondent_text, "Module descriptif initial", USJ_GOLD)
-
-    summary_box(
-        """
-        <b>Objectif du tableau de bord</b><br>
-        Présenter les résultats de l’enquête des diplômés 2024 dans la même expérience visuelle que le module Étudiants sortants :
-        page d’introduction, navigation analytique, cartes KPI, résultats par section, distributions détaillées et rapport synthétique.
-        Les bases conditionnelles seront affinées dans une étape ultérieure.
-        """,
-        color=USJ_BLUE,
-        background="#F7F9FC"
-    )
-
-    left, middle, right = st.columns([1, 2, 1])
-    with left:
-        if st.button("← Retour au portail", key="graduates_landing_back", use_container_width=True):
+    st.markdown("<br>", unsafe_allow_html=True)
+    action_cols = st.columns([1.2, 1.25, 3.8])
+    with action_cols[0]:
+        if st.button(enter_label, use_container_width=True, type="primary", key="graduates_enter_dashboard"):
+            st.session_state["graduates_dashboard_started"] = True
+            st.rerun()
+    with action_cols[1]:
+        back_label = "← Retour au portail" if LANG == "Français" else "← Back to portal"
+        if st.button(back_label, use_container_width=True, key="back_to_portal_from_graduates_intro"):
             st.session_state["selected_portal_app"] = None
             st.session_state["graduates_dashboard_started"] = False
             st.rerun()
-    with middle:
-        if st.button("Accéder au tableau de bord", key="graduates_start_dashboard", use_container_width=True, type="primary"):
-            st.session_state["graduates_dashboard_started"] = True
-            st.rerun()
-
 
 def graduates_prepare_data():
     file_path = find_graduates_one_year_file()
@@ -11458,7 +11656,14 @@ def render_graduates_one_year_module():
         st.session_state["graduates_dashboard_started"] = False
 
     if not st.session_state["graduates_dashboard_started"]:
-        render_graduates_one_year_landing_page()
+        preview_path = find_graduates_one_year_file()
+        if preview_path:
+            preview_stat = os.stat(preview_path)
+            preview_sheets = load_graduates_one_year_workbook(preview_path, preview_stat.st_mtime, preview_stat.st_size)
+            preview_data = next(iter(preview_sheets.values())) if preview_sheets else pd.DataFrame()
+        else:
+            preview_data = pd.DataFrame()
+        render_graduates_one_year_landing_page(preview_data)
         return
 
     with st.sidebar:
