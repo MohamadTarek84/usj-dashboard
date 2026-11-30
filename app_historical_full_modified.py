@@ -5073,6 +5073,15 @@ SURVEY_PORTAL_ITEMS = [
         "active": True,
     },
     {
+        "id": "graduates_one_year",
+        "english": "One-Year Graduates",
+        "french": "Diplômés un an",
+        "description_en": "Follow-up analytics for graduates one year after graduation.",
+        "description_fr": "Analyses de suivi des diplômés un an après l’obtention de leur diplôme.",
+        "icon": "🎓",
+        "active": False,
+    },
+    {
         "id": "employers",
         "english": "Employers",
         "french": "Employeurs",
