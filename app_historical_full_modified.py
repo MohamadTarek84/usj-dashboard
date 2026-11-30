@@ -11611,7 +11611,7 @@ GRADUATES_EXCLUDED_RESULT_PREFIXES = [
     "8B-", "10Ba-", "10Ca_code", "10Bb-", "11B_autres-", "12Ba_autres-", "12Bb_autres-",
     "14A_x-", "14A_autres-", "18A_autres-", "19A_USD-", "19A_corrigé-", "19A-",
     "19ADEVISE_corrigé-", "19ADEVISE-", "19ADEVISE_autres-", "20A_autres-",
-    "14B_autres-", "18B_autres-", "19C_USD-", "19B-", "19BDEVISE-", "19BDEVISE_autres-",
+    "14B_autres-", "18B_autres-", "19C_USD-", "19C_corrigé-", "19B-", "19BDEVISE-", "19BDEVISE_autres-",
     "20B_autres-", "23-", "28_autres-", "29_autres-", "30OUI_autres-", "33_autres-",
     "46NON-", "46OUI_autres-", "48a-", "48b-", "52INSTIT-", "53NON-", "53b_autres-",
     "55OUI_autres-",
@@ -11824,6 +11824,50 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     if question_col not in df_original.columns and question_col not in original_filtered.columns:
         return
 
+    # Conditional bases requested for the current/last employment block.
+    conditional_parent_col = None
+    conditional_non_applicable_n = 0
+    question_key = _graduates_normalize(question_col)
+
+    def _find_graduate_parent(prefix):
+        target = _graduates_normalize(prefix)
+        for candidate in original_filtered.columns:
+            if _graduates_normalize(candidate).startswith(target):
+                return candidate
+        return None
+
+    is_13a_dependent = bool(
+        re.match(r"^14a_", question_key)
+        or re.match(r"^15a(?:_|-)", question_key)
+        or re.match(r"^16a(?:_|-)", question_key)
+        or re.match(r"^17a_[ab](?:_|-)", question_key)
+        or re.match(r"^18a_[a-j](?:_|-)", question_key)
+    )
+    is_17a_country = bool(re.match(r"^17a_pays(?:_|-)", question_key))
+
+    if is_17a_country:
+        conditional_parent_col = _find_graduate_parent("17A_b-")
+        if conditional_parent_col is not None:
+            parent_values = original_filtered[conditional_parent_col].map(_clean_value)
+            eligible_mask = parent_values.map(
+                lambda value: False if pd.isna(value) else _normalize_label(value).startswith("oui")
+            )
+            conditional_non_applicable_n = int((~eligible_mask).sum())
+            original_filtered = original_filtered.loc[eligible_mask].copy()
+            df_original = original_filtered
+            total_n = int(len(original_filtered))
+    elif is_13a_dependent:
+        conditional_parent_col = _find_graduate_parent("13A-")
+        if conditional_parent_col is not None:
+            # Q13A contains the work-time answer (e.g. Plein / Partiel).
+            # Any valid Q13A answer makes the respondent applicable.
+            parent_values = original_filtered[conditional_parent_col].map(_clean_value)
+            eligible_mask = parent_values.notna()
+            conditional_non_applicable_n = int((~eligible_mask).sum())
+            original_filtered = original_filtered.loc[eligible_mask].copy()
+            df_original = original_filtered
+            total_n = int(len(original_filtered))
+
     # Q7 only: blanks represent 0 emplois, not missing data.
     q7_zero_imputation = bool(re.match(r"^\s*7(?:_|-)", str(question_col).strip(), flags=re.IGNORECASE))
     if q7_zero_imputation and question_col in original_filtered.columns:
@@ -11872,12 +11916,20 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         missing_n = int(total_n - valid_n)
         missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
         modalities_n = int(original_filtered[question_col].map(_clean_value).dropna().nunique())
-        base_label = "Base filtrée"
-        base_subtitle = "Répondants sélectionnés"
-        base_n = int(total_n)
-        parent_col = None
-        non_applicable_n = 0
-        dependency_label = None
+        if conditional_parent_col is not None:
+            base_label = "Base applicable"
+            base_subtitle = "Répondants concernés"
+            base_n = int(total_n)
+            parent_col = conditional_parent_col
+            non_applicable_n = int(conditional_non_applicable_n)
+            dependency_label = str(conditional_parent_col)
+        else:
+            base_label = "Base filtrée"
+            base_subtitle = "Répondants sélectionnés"
+            base_n = int(total_n)
+            parent_col = None
+            non_applicable_n = 0
+            dependency_label = None
 
     condition_html = ""
     if parent_col:
