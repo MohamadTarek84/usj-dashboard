@@ -11575,34 +11575,24 @@ def graduates_main_filters(data):
 
 
 def graduates_population_banner(data):
-    """Population banner matching the Exit Survey dashboard format."""
+    """Visible Exit Survey-style population banner without flex-dependent HTML."""
+    population_n = f"{len(data):,}".replace(",", " ")
     st.markdown(
         f"""
-        <div style="
-            background: linear-gradient(90deg, #29327A 0%, #34439A 100%);
-            border-radius: 20px;
-            padding: 18px 20px;
-            margin: 18px 0 16px 0;
-            box-shadow: 0 10px 24px rgba(27, 41, 112, 0.14);
-            font-family: Candara, Arial, sans-serif;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            min-height: 80px;
-        ">
-            <div>
-                <div style="font-size:15px;font-weight:900;color:#FFFFFF;line-height:1.2;">
-                    Population actuellement analysée
-                </div>
-                <div style="font-size:12px;font-weight:700;color:#FFFFFF;margin-top:10px;">
-                    Promotion : 2024
-                </div>
-            </div>
-            <div style="font-size:30px;font-weight:900;color:#FFFFFF;line-height:1;">
-                {len(data):,}
-            </div>
+        <div class="graduates-population-banner">
+            <table style="width:100%;border-collapse:collapse;border:0;margin:0;padding:0;">
+                <tr>
+                    <td style="border:0;background:transparent;padding:0;vertical-align:middle;">
+                        <div class="graduates-pop-title">Population actuellement analysée</div>
+                        <div class="graduates-pop-subtitle">Promotion : 2024</div>
+                    </td>
+                    <td style="border:0;background:transparent;padding:0;vertical-align:middle;text-align:right;width:180px;">
+                        <div class="graduates-pop-value">{population_n}</div>
+                    </td>
+                </tr>
+            </table>
         </div>
-        """.replace(",", " "),
+        """,
         unsafe_allow_html=True
     )
 
@@ -11973,6 +11963,36 @@ def render_graduates_one_year_module():
         if st.button("⟳ Actualiser les données Excel",use_container_width=True,key="grad_refresh_excel"):
             st.cache_data.clear(); st.rerun()
 
+    st.markdown(
+        """
+        <style>
+        .graduates-population-banner {
+            display:block !important;
+            width:100% !important;
+            box-sizing:border-box !important;
+            background:#303B86 !important;
+            border-radius:20px !important;
+            padding:18px 20px !important;
+            margin:18px 0 16px 0 !important;
+            min-height:80px !important;
+            box-shadow:0 10px 24px rgba(27,41,112,.14) !important;
+            font-family:Candara,Arial,sans-serif !important;
+            color:#FFFFFF !important;
+        }
+        .graduates-population-banner table,
+        .graduates-population-banner tbody,
+        .graduates-population-banner tr,
+        .graduates-population-banner td {
+            background:transparent !important;
+            border:0 !important;
+        }
+        .graduates-pop-title { color:#FFFFFF !important;font-size:15px !important;font-weight:900 !important;line-height:1.2 !important; }
+        .graduates-pop-subtitle { color:#FFFFFF !important;font-size:12px !important;font-weight:700 !important;margin-top:10px !important; }
+        .graduates-pop-value { color:#FFFFFF !important;font-size:30px !important;font-weight:900 !important;line-height:1 !important;text-align:right !important; }
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
     filtered=graduates_main_filters(data)
     graduates_population_banner(filtered)
     question_columns,section_map=graduates_build_section_map(filtered)
