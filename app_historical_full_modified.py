@@ -11030,6 +11030,7 @@ def render_strategic_plan_2027_module():
 GRADUATES_ONE_YEAR_FILENAME = "Diplômés un an.xlsx"
 
 GRADUATES_ONE_YEAR_SECTIONS = [
+    "Profil des répondants",
     "Situation actuelle",
     "I- Evaluation du parcours des études à l’USJ",
     "II- Emploi",
@@ -11513,15 +11514,95 @@ def graduates_apply_sidebar_filters(data):
     return filtered
 
 
+GRADUATES_PROFILE_ALIASES = {
+    "Genre": ["Genre", "Sexe"],
+    "Age": ["Age", "Âge"],
+    "Faculté_Institut": ["Faculté_Institut", "Faculte_Institut", "Faculté / Institut", "Faculté", "Institut"],
+    "Niveau du diplôme": ["Niveau du diplôme", "Niveau du diplome", "Niveau", "Niveau_Lib"],
+}
+
+
+def graduates_find_actual_column(data, aliases):
+    normalized = {_graduates_normalize(c): c for c in data.columns}
+    for alias in aliases:
+        key = _graduates_normalize(alias)
+        if key in normalized:
+            return normalized[key]
+    for alias in aliases:
+        key = _graduates_normalize(alias)
+        for norm, actual in normalized.items():
+            if key and (norm.startswith(key) or key in norm):
+                return actual
+    return None
+
+
+def graduates_profile_columns(data):
+    found = {}
+    for display, aliases in GRADUATES_PROFILE_ALIASES.items():
+        actual = graduates_find_actual_column(data, aliases)
+        if actual is not None:
+            found[display] = actual
+    return found
+
+
+def graduates_filter_options(data, column):
+    values = graduates_clean_series(data[column]).dropna().astype(str).unique().tolist()
+    return ["Tous"] + sorted(values)
+
+
+def graduates_main_filters(data):
+    profile = graduates_profile_columns(data)
+    st.markdown("### Filtres d’analyse")
+    controls = st.columns(4)
+    filtered = data.copy()
+    specs = [
+        ("Genre", "grad_main_genre"),
+        ("Faculté_Institut", "grad_main_faculty"),
+        ("Niveau du diplôme", "grad_main_level"),
+    ]
+    for idx, (display, key) in enumerate(specs):
+        col = profile.get(display)
+        with controls[idx]:
+            if col:
+                selected = st.selectbox(display, graduates_filter_options(filtered, col), key=key)
+            else:
+                selected = st.selectbox(display, ["Tous"], key=key, disabled=True)
+        if col and selected != "Tous":
+            filtered = filtered[graduates_clean_series(filtered[col]).astype(str) == selected]
+    with controls[3]:
+        st.selectbox("Promotion", ["2024"], key="grad_main_cohort", disabled=True)
+    return filtered
+
+
+def graduates_population_banner(data):
+    st.markdown(
+        f"""<div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:18px 22px;margin:18px 0 16px 0;box-shadow:0 10px 24px rgba(0,27,117,0.16);font-family:Candara,Arial;display:flex;justify-content:space-between;align-items:center;'><div><div style='font-size:14px;font-weight:900;'>Population actuellement analysée</div><div style='font-size:13px;margin-top:7px;color:#E9EDFF;'>Promotion : 2024</div></div><div style='font-size:27px;font-weight:900;'>{len(data):,}</div></div>""".replace(',', ' '),
+        unsafe_allow_html=True
+    )
+
+
+def graduates_render_profile(data):
+    profile = graduates_profile_columns(data)
+    if not profile:
+        st.warning("Les variables du profil des répondants n’ont pas été détectées dans le fichier Excel.")
+        return
+    for display in ["Genre", "Age", "Faculté_Institut", "Niveau du diplôme"]:
+        col = profile.get(display)
+        if col:
+            render_graduates_exit_style_single_result(display, col, data, len(data))
+
+
 def graduates_build_section_map(data):
-    question_columns = [c for c in data.columns if not graduates_is_administrative(c)]
+    profile = graduates_profile_columns(data)
+    profile_actual = set(profile.values())
+    question_columns = [c for c in data.columns if c not in profile_actual and graduates_extract_question_number(c) is not None]
     section_map = {section: [] for section in GRADUATES_ONE_YEAR_SECTIONS}
+    section_map["Profil des répondants"] = list(profile.values())
     for col in question_columns:
         section = graduates_question_section(col)
         if section in section_map:
             section_map[section].append(col)
     return question_columns, section_map
-
 
 def graduates_find_col(data, prefixes):
     return find_column_by_prefix(data.columns, prefixes)
@@ -11763,6 +11844,7 @@ def graduates_all_questions_page(data, question_columns, section_map):
         background="#F7F9FC"
     )
     section_subtitles={
+        "Profil des répondants":"Genre, âge, faculté ou institut et niveau du diplôme.",
         "Situation actuelle":"Bloc de routage placé avant les sections numérotées du questionnaire.",
         "I- Evaluation du parcours des études à l’USJ":"Satisfaction, recommandation, techniques de recherche d’emploi et compétences développées.",
         "II- Emploi":"Questions destinées aux diplômés qui travaillent actuellement ou ont occupé un emploi.",
@@ -11778,6 +11860,9 @@ def graduates_all_questions_page(data, question_columns, section_map):
         cols=section_map.get(section,[])
         if not cols: continue
         graduates_render_section_header(section,section_subtitles.get(section,""))
+        if section == "Profil des répondants":
+            graduates_render_profile(data)
+            continue
         if section=="II- Emploi":
             current=[c for c in cols if graduates_extract_question_number(c) is not None and graduates_extract_question_number(c)<=13]
             first=[c for c in cols if graduates_extract_question_number(c) is not None and 14<=graduates_extract_question_number(c)<=20]
@@ -11801,7 +11886,9 @@ def graduates_sections_page(data, section_map):
         f"La section <b>{html_escape(selected)}</b> contient <b>{len(cols)}</b> variable(s) affichée(s) ci-dessous dans l’ordre du questionnaire.",
         color=USJ_BLUE,background="#F7F9FC"
     )
-    if selected=="II- Emploi":
+    if selected == "Profil des répondants":
+        graduates_render_profile(data)
+    elif selected=="II- Emploi":
         groups=[
             ("A- Emploi actuel ou dernier emploi",[c for c in cols if graduates_extract_question_number(c) and graduates_extract_question_number(c)<=13]),
             ("B- Premier emploi",[c for c in cols if graduates_extract_question_number(c) and 14<=graduates_extract_question_number(c)<=20])
@@ -11816,48 +11903,48 @@ def graduates_sections_page(data, section_map):
 def render_graduates_one_year_module():
     if "graduates_dashboard_started" not in st.session_state:
         st.session_state["graduates_dashboard_started"] = False
-
     if not st.session_state["graduates_dashboard_started"]:
-        preview_path = find_graduates_one_year_file()
+        preview_path=find_graduates_one_year_file()
         if preview_path:
-            preview_stat = os.stat(preview_path)
-            preview_sheets = load_graduates_one_year_workbook(preview_path, preview_stat.st_mtime, preview_stat.st_size)
-            preview_data = next(iter(preview_sheets.values())) if preview_sheets else pd.DataFrame()
-        else:
-            preview_data = pd.DataFrame()
-        render_graduates_one_year_landing_page(preview_data)
-        return
-
-    with st.sidebar:
-        if st.button("← Retour au portail",key="graduates_sidebar_back",use_container_width=True):
-            st.session_state["selected_portal_app"] = None
-            st.session_state["graduates_dashboard_started"] = False
-            st.rerun()
-        st.markdown("## Diplômés un an")
-        st.caption("Promotion 2024 · 12 à 15 mois après le diplôme")
+            stat=os.stat(preview_path); sheets=load_graduates_one_year_workbook(preview_path,stat.st_mtime,stat.st_size)
+            preview_data=next(iter(sheets.values())) if sheets else pd.DataFrame()
+        else: preview_data=pd.DataFrame()
+        render_graduates_one_year_landing_page(preview_data); return
 
     data,selected_sheet=graduates_prepare_data()
-    data=graduates_apply_sidebar_filters(data)
-    question_columns,section_map=graduates_build_section_map(data)
 
-    pages=[
-        "Résultats descriptifs de toutes les questions",
-        "Résultats descriptifs par section",
-    ]
-    page=st.sidebar.radio("Navigation",pages,key="graduates_navigation")
+    header_left,header_right=st.columns([4.5,1.5])
+    with header_left:
+        st.markdown(f"<h1 style='color:{USJ_BLUE};margin-bottom:0;font-family:Candara,Arial;'>Tableau de bord - Diplômés un an USJ 2024</h1><p style='font-size:18px;color:#555;margin-top:4px;font-family:Candara,Arial;'>Résultats descriptifs de l’enquête 12 à 15 mois après l’obtention du diplôme</p>",unsafe_allow_html=True)
+        b1,b2,_=st.columns([1.05,1.1,3.2])
+        with b1:
+            if st.button("Revoir l’introduction",use_container_width=True,key="grad_review_intro"):
+                st.session_state["graduates_dashboard_started"]=False; st.rerun()
+        with b2:
+            if st.button("← Portail",use_container_width=True,key="grad_back_portal"):
+                st.session_state["selected_portal_app"]=None; st.session_state["graduates_dashboard_started"]=False; st.rerun()
+    with header_right:
+        if os.path.exists("LogoUAQ.png"): st.image("LogoUAQ.png",width=360)
+        elif os.path.exists("usj_logo.png"): st.image("usj_logo.png",width=230)
+    st.divider()
 
-    st.markdown(
-        f"""
-        <div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:20px 24px;margin-bottom:18px;'>
-            <div style='font-size:12px;font-weight:900;letter-spacing:1.2px;color:#E6EAFF;'>ENQUÊTE DIPLÔMÉS 2024</div>
-            <div style='font-size:26px;font-weight:900;margin-top:4px;'>Diplômés un an</div>
-            <div style='font-size:14px;color:#F1F3FF;margin-top:5px;'>Résultats 12 à 15 mois après l’obtention du diplôme · Feuille : {html_escape(selected_sheet)}</div>
-        </div>
-        """,unsafe_allow_html=True
-    )
+    a1,a2,_=st.columns([1.05,1.25,4])
+    with a1:
+        if st.button("↺ Réinitialiser les filtres",use_container_width=True,key="grad_reset_filters"):
+            for k in ["grad_main_genre","grad_main_faculty","grad_main_level"]: st.session_state.pop(k,None)
+            st.rerun()
+    with a2:
+        if st.button("⟳ Actualiser les données Excel",use_container_width=True,key="grad_refresh_excel"):
+            st.cache_data.clear(); st.rerun()
 
-    if page==pages[0]: graduates_all_questions_page(data,question_columns,section_map)
-    elif page==pages[1]: graduates_sections_page(data,section_map)
+    filtered=graduates_main_filters(data)
+    graduates_population_banner(filtered)
+    question_columns,section_map=graduates_build_section_map(filtered)
+
+    pages=["Résultats descriptifs de toutes les questions","Résultats descriptifs par section"]
+    page=st.radio("",pages,horizontal=True,key="graduates_navigation",label_visibility="collapsed")
+    if page==pages[0]: graduates_all_questions_page(filtered,question_columns,section_map)
+    else: graduates_sections_page(filtered,section_map)
 
 
 if "selected_portal_app" not in st.session_state:
