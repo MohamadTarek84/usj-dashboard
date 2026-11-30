@@ -11617,13 +11617,61 @@ GRADUATES_EXCLUDED_RESULT_PREFIXES = [
     "55OUI_autres-",
 ]
 
+
 def graduates_should_exclude_result(column_name):
     normalized = _graduates_normalize(column_name)
-    for prefix in GRADUATES_EXCLUDED_RESULT_PREFIXES:
-        if normalized.startswith(_graduates_normalize(prefix)):
-            return True
+    if any(normalized.startswith(_graduates_normalize(prefix)) for prefix in GRADUATES_EXCLUDED_RESULT_PREFIXES):
+        return True
     q = graduates_extract_question_number(column_name)
     return q is not None and q >= 58
+
+
+def graduates_question_code(column_name):
+    """Return the leading questionnaire code, e.g. 10Aa, 14B, 30OUI."""
+    text = str(column_name).strip()
+    match = re.match(r"^(\d+)([A-Za-zÀ-ÿ]*)", text)
+    if not match:
+        return None, ""
+    return int(match.group(1)), match.group(2)
+
+
+def graduates_suffix_sort_key(suffix):
+    """Natural alphabetical hierarchy for parent/subquestion suffixes."""
+    clean = _graduates_normalize(suffix).replace(" ", "")
+    # Empty parent question first, then A/Aa/Ab..., then B/Ba/Bb..., etc.
+    if not clean:
+        return (0, ())
+    values = tuple((ord(ch) - 96) if "a" <= ch <= "z" else 99 for ch in clean)
+    return (1, values)
+
+
+def graduates_questionnaire_sort_key(column_name):
+    number, suffix = graduates_question_code(column_name)
+    if number is None:
+        return (9999, (9, ()), _graduates_normalize(column_name))
+    return (number, graduates_suffix_sort_key(suffix), _graduates_normalize(column_name))
+
+
+def graduates_employment_block(column_name):
+    """A = current/last job; B = first job. Never mix A and B by Excel position."""
+    _, suffix = graduates_question_code(column_name)
+    clean = _graduates_normalize(suffix)
+    if clean.startswith("a"):
+        return "A"
+    if clean.startswith("b"):
+        return "B"
+    return "COMMON"
+
+
+def graduates_sort_section_columns(columns, section):
+    cols = [c for c in columns if not graduates_should_exclude_result(c)]
+    if section == "II- Emploi":
+        common = sorted([c for c in cols if graduates_employment_block(c) == "COMMON"], key=graduates_questionnaire_sort_key)
+        current = sorted([c for c in cols if graduates_employment_block(c) == "A"], key=graduates_questionnaire_sort_key)
+        first = sorted([c for c in cols if graduates_employment_block(c) == "B"], key=graduates_questionnaire_sort_key)
+        return common + current + first
+    return sorted(cols, key=graduates_questionnaire_sort_key)
+
 
 def graduates_build_section_map(data):
     profile = graduates_profile_columns(data)
@@ -11638,9 +11686,16 @@ def graduates_build_section_map(data):
     section_map["Profil des répondants"] = list(profile.values())
     for col in question_columns:
         section = graduates_question_section(col)
-        if section in section_map and not graduates_should_exclude_result(col):
+        if section in section_map:
             section_map[section].append(col)
-    return question_columns, section_map
+    for section in list(section_map):
+        if section != "Profil des répondants":
+            section_map[section] = graduates_sort_section_columns(section_map[section], section)
+    ordered_questions = []
+    for section in GRADUATES_ONE_YEAR_SECTIONS:
+        if section != "Profil des répondants":
+            ordered_questions.extend(section_map.get(section, []))
+    return ordered_questions, section_map
 
 def graduates_find_col(data, prefixes):
     return find_column_by_prefix(data.columns, prefixes)
@@ -11962,8 +12017,8 @@ def graduates_all_questions_page(data, question_columns, section_map):
         return
 
     if selected_section == "II- Emploi":
-        current=[c for c in cols if graduates_extract_question_number(c) is not None and graduates_extract_question_number(c)<=13]
-        first=[c for c in cols if graduates_extract_question_number(c) is not None and 14<=graduates_extract_question_number(c)<=20]
+        current=sorted([c for c in cols if graduates_employment_block(c) in {"COMMON", "A"}], key=graduates_questionnaire_sort_key)
+        first=sorted([c for c in cols if graduates_employment_block(c) == "B"], key=graduates_questionnaire_sort_key)
         for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
             if not subcols: continue
             graduates_render_section_header(subtitle,"")
@@ -11990,8 +12045,8 @@ def graduates_sections_page(data, section_map):
         graduates_render_profile(data)
     elif selected=="II- Emploi":
         groups=[
-            ("A- Emploi actuel ou dernier emploi",[c for c in cols if graduates_extract_question_number(c) and graduates_extract_question_number(c)<=13]),
-            ("B- Premier emploi",[c for c in cols if graduates_extract_question_number(c) and 14<=graduates_extract_question_number(c)<=20])
+            ("A- Emploi actuel ou dernier emploi",sorted([c for c in cols if graduates_employment_block(c) in {"COMMON", "A"}], key=graduates_questionnaire_sort_key)),
+            ("B- Premier emploi",sorted([c for c in cols if graduates_employment_block(c) == "B"], key=graduates_questionnaire_sort_key))
         ]
         for subtitle,subcols in groups:
             if not subcols: continue
