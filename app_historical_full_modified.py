@@ -12250,6 +12250,80 @@ def render_graduates_18a_channels_summary(data):
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key="graduates_18a_channels_summary")
 
 
+def graduates_is_q35_item(column_name):
+    return bool(re.match(r"^\s*35[AB](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
+
+
+def graduates_is_q37_workshop(column_name):
+    return bool(re.match(r"^\s*37_[a-i](?:_|-)", str(column_name).strip(), flags=re.IGNORECASE))
+
+
+def render_graduates_q35_stage_employment_summary(data):
+    """One stacked comparison figure for Q35A stage and Q35B employment offers."""
+    items=[]
+    for prefix,label in [("35A-","Stage"),("35B-","Emploi")]:
+        col=next((c for c in data.columns if _graduates_normalize(c).startswith(_graduates_normalize(prefix))),None)
+        if col is None: continue
+        values=data[col].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip()).dropna()
+        if values.empty: continue
+        counts=values.value_counts().reset_index(); counts.columns=["Réponse","N"]
+        counts["Pourcentage"]=counts["N"]/counts["N"].sum()*100
+        for _,row in counts.iterrows():
+            items.append({"Proposition":label,"Réponse":str(row["Réponse"]),"Pourcentage":float(row["Pourcentage"]),"N":int(row["N"]),"N valide":int(counts["N"].sum())})
+    chart=pd.DataFrame(items)
+    if chart.empty:return
+    response_order=[]
+    preferred=["oui","non","ne sait pas","je ne sais pas","pas concerne","pas concernee","pas au courant"]
+    found=chart["Réponse"].drop_duplicates().tolist()
+    for target in preferred:
+        response_order.extend([x for x in found if x not in response_order and _graduates_normalize(x)==target])
+    response_order.extend([x for x in found if x not in response_order])
+    palette=[USJ_BLUE,"#86A9D8","#D8E4F5","#B7BEC9"]
+    colors={response:palette[i%len(palette)] for i,response in enumerate(response_order)}
+
+    st.markdown(f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:26px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'><div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>VUE COMPARATIVE</div><div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Propositions du Service de l’insertion professionnelle</div><div style='font-size:14px;color:#667085;margin-top:8px;'>Comparaison des réponses à « Vous a-t-il proposé un stage ? » et « Vous a-t-il proposé un emploi ? ».</div></div>""",unsafe_allow_html=True)
+    fig=go.Figure()
+    order_y=["Stage","Emploi"]
+    for response in response_order:
+        part=chart[chart["Réponse"]==response].set_index("Proposition").reindex(order_y).reset_index()
+        part["Pourcentage"]=part["Pourcentage"].fillna(0); part["N"]=part["N"].fillna(0).astype(int); part["N valide"]=part["N valide"].fillna(0).astype(int)
+        text=[f"{pct:.2f}%<br>(n={n})" if pct>=7 else "" for pct,n in zip(part["Pourcentage"],part["N"])]
+        fig.add_trace(go.Bar(y=part["Proposition"],x=part["Pourcentage"],name=response,orientation="h",marker=dict(color=colors[response]),text=text,textposition="inside",insidetextanchor="middle",textfont=dict(family="Candara, Arial",size=17,color="white" if colors[response] not in {"#D8E4F5","#B7BEC9"} else USJ_BLUE),customdata=part[["N","N valide"]].to_numpy(),hovertemplate=f"<b>%{{y}}</b><br>Réponse : <b>{response}</b><br>%{{x:.2f}}%<br>n = %{{customdata[0]}}<br>N valide = %{{customdata[1]}}<extra></extra>"))
+    fig.update_layout(barmode="stack",title=dict(text="Stage et emploi proposés par le Service de l’insertion professionnelle",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.03,xanchor="left",x=0,font=dict(family="Candara, Arial",size=13)),margin=dict(l=150,r=70,t=115,b=55),uniformtext_minsize=15,uniformtext_mode="hide",font=dict(family="Candara, Arial",color=USJ_TEXT))
+    fig.update_xaxes(range=[0,100],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,categoryorder="array",categoryarray=["Emploi","Stage"])
+    theme_layout(fig,height=450,showlegend=True)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_q35_stage_employment_summary")
+
+
+def render_graduates_q37_workshops_summary(data):
+    """Positive workshop utility: Tout à fait + Plutôt oui, stacked and ranked."""
+    rows=[]
+    for code in list("abcdefghi"):
+        prefix=f"37_{code}-"
+        col=next((c for c in data.columns if _graduates_normalize(c).startswith(_graduates_normalize(prefix))),None)
+        if col is None: continue
+        valid=data[col].map(lambda value: np.nan if pd.isna(value) or str(value).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(value).strip()).dropna()
+        if valid.empty: continue
+        norm=valid.map(_graduates_normalize)
+        tout_n=int(norm.eq("tout a fait").sum()); plutot_n=int(norm.eq("plutot oui").sum()); valid_n=int(len(valid)); pos_n=tout_n+plutot_n
+        label=str(col).split(":",1)[-1].strip() if ":" in str(col) else re.sub(r"^\s*37_[a-i]-\s*","",str(col),flags=re.IGNORECASE).strip()
+        rows.append({"Workshop":label,"Tout à fait (%)":tout_n/valid_n*100,"Plutôt oui (%)":plutot_n/valid_n*100,"Total positif (%)":pos_n/valid_n*100,"N Tout à fait":tout_n,"N Plutôt oui":plutot_n,"N positif":pos_n,"N valide":valid_n})
+    summary=pd.DataFrame(rows)
+    if summary.empty:return
+    summary=summary.sort_values("Total positif (%)",ascending=True).reset_index(drop=True)
+    st.markdown(f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:26px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);font-family:Candara,Arial,sans-serif;'><div style='font-size:13px;font-weight:900;color:#667085;margin-bottom:6px;'>VUE GÉNÉRALE</div><div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Participation aux workshops organisés par le service et niveau d’utilité</div><div style='font-size:14px;color:#667085;margin-top:8px;'>Chaque barre présente séparément « Tout à fait » et « Plutôt oui ». Le total positif est affiché à droite.</div></div>""",unsafe_allow_html=True)
+    fig=go.Figure()
+    fig.add_trace(go.Bar(y=summary["Workshop"],x=summary["Tout à fait (%)"],name="Tout à fait",orientation="h",marker=dict(color=USJ_BLUE),customdata=summary[["N Tout à fait","N valide"]].to_numpy(),hovertemplate="<b>%{y}</b><br>Tout à fait : %{x:.2f}%<br>n = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"))
+    fig.add_trace(go.Bar(y=summary["Workshop"],x=summary["Plutôt oui (%)"],name="Plutôt oui",orientation="h",marker=dict(color="#86A9D8"),customdata=summary[["N Plutôt oui","N valide"]].to_numpy(),hovertemplate="<b>%{y}</b><br>Plutôt oui : %{x:.2f}%<br>n = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"))
+    for _,row in summary.iterrows():
+        fig.add_annotation(x=float(row["Total positif (%)"]),y=row["Workshop"],text=f"<b>{row['Total positif (%)']:.2f}%</b>  <b>(n = {int(row['N positif'])})</b>",showarrow=False,xanchor="left",xshift=8,font=dict(family="Candara, Arial",size=15,color=USJ_BLUE),align="left")
+    max_pct=float(summary["Total positif (%)"].max()); x_axis_max=min(100.0,max(10.0,max_pct*1.16))
+    fig.update_layout(barmode="stack",title=dict(text="Utilité positive des workshops : Tout à fait + Plutôt oui",font=dict(family="Candara, Arial",size=22,color=USJ_BLUE)),xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.02,xanchor="right",x=1,font=dict(family="Candara, Arial",size=13)),margin=dict(l=420,r=180,t=105,b=55),font=dict(family="Candara, Arial",color=USJ_TEXT))
+    fig.update_xaxes(range=[0,x_axis_max],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(showgrid=False,automargin=True)
+    theme_layout(fig,height=max(580,54*len(summary)+175),showlegend=True)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_q37_workshops_summary")
+
+
 def graduates_render_section_header(title, subtitle=""):
     st.markdown(f"""
     <div style='background:linear-gradient(135deg,#F7F9FC 0%,#EEF4FF 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_BLUE};border-radius:20px;padding:20px 22px;margin:30px 0 15px 0;box-shadow:0 6px 18px rgba(0,27,117,0.07);font-family:Candara,Arial,sans-serif;'>
@@ -12301,6 +12375,9 @@ def graduates_all_questions_page(data, question_columns, section_map):
         graduates_render_profile(data)
         return
 
+    summary_q35_rendered = False
+    summary_q37_rendered = False
+
     if selected_section == "II- Emploi":
         current=sorted([c for c in cols if graduates_employment_block(c) in {"COMMON", "A"}], key=graduates_questionnaire_sort_key)
         first=sorted([c for c in cols if graduates_employment_block(c) == "B"], key=graduates_questionnaire_sort_key)
@@ -12321,6 +12398,12 @@ def graduates_all_questions_page(data, question_columns, section_map):
         return
 
     for col in cols:
+        if not summary_q35_rendered and graduates_is_q35_item(col):
+            render_graduates_q35_stage_employment_summary(data)
+            summary_q35_rendered = True
+        if not summary_q37_rendered and graduates_is_q37_workshop(col):
+            render_graduates_q37_workshops_summary(data)
+            summary_q37_rendered = True
         render_graduates_exit_style_single_result(col,col,data,len(data))
 
 def graduates_sections_page(data, section_map):
@@ -12331,6 +12414,8 @@ def graduates_sections_page(data, section_map):
     available=[section for section in GRADUATES_ONE_YEAR_SECTIONS if section_map.get(section)]
     selected=st.selectbox("Choisir une section du questionnaire",available,key="graduates_section_page_selector")
     cols=section_map[selected]
+    summary_q35_rendered = False
+    summary_q37_rendered = False
     summary_box(
         f"La section <b>{html_escape(selected)}</b> contient <b>{len(cols)}</b> variable(s) affichée(s) ci-dessous dans l’ordre du questionnaire.",
         color=USJ_BLUE,background="#F7F9FC"
@@ -12357,7 +12442,14 @@ def graduates_sections_page(data, section_map):
                     summary_18b_rendered = True
                 render_graduates_exit_style_single_result(col, col, data, len(data))
     else:
-        for idx,col in enumerate(cols,start=1): render_graduates_exit_style_single_result(col, col, data, len(data))
+        for idx,col in enumerate(cols,start=1):
+            if not summary_q35_rendered and graduates_is_q35_item(col):
+                render_graduates_q35_stage_employment_summary(data)
+                summary_q35_rendered = True
+            if not summary_q37_rendered and graduates_is_q37_workshop(col):
+                render_graduates_q37_workshops_summary(data)
+                summary_q37_rendered = True
+            render_graduates_exit_style_single_result(col, col, data, len(data))
 
 def render_graduates_one_year_module():
     if "graduates_dashboard_started" not in st.session_state:
