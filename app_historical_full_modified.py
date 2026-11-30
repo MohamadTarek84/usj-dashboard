@@ -11671,19 +11671,42 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         return work.sort_values(["_rank", "N"], ascending=[True, False]).drop(columns="_rank")
 
     def _positive_summary(frame):
-        positives = {
-            "tres satisfaisante", "tres satisfaisant", "tres satisfait", "tres satisfaite",
-            "satisfaisante", "satisfaisant", "satisfait", "satisfaite",
-            "tout a fait", "plutot oui", "oui", "oui certainement", "oui probablement"
-        }
+        """Return a KPI only for genuine multi-level agreement/satisfaction scales."""
         if frame.empty:
             return None
-        mask = frame["Réponse"].map(_normalize_label).isin(positives)
+        labels = {_normalize_label(x) for x in frame["Réponse"].astype(str).tolist()}
+
+        agreement_positive = {"d'accord", "tout a fait d'accord", "tout a fait", "plutot oui"}
+        agreement_negative = {"pas d'accord", "pas du tout d'accord", "plutot non", "pas du tout"}
+        satisfaction_positive = {
+            "satisfaisante", "satisfaisant", "satisfait", "satisfaite",
+            "tres satisfaisante", "tres satisfaisant", "tres satisfait", "tres satisfaite"
+        }
+        satisfaction_negative = {
+            "insatisfaisante", "insatisfaisant", "insatisfait", "insatisfaite",
+            "tres insatisfaisante", "tres insatisfaisant", "tres insatisfait", "tres insatisfaite"
+        }
+
+        is_agreement_scale = bool(labels & agreement_positive) and bool(labels & agreement_negative) and len(labels) >= 3
+        is_satisfaction_scale = bool(labels & satisfaction_positive) and bool(labels & satisfaction_negative) and len(labels) >= 3
+
+        if is_agreement_scale:
+            positive_labels = agreement_positive
+            scale_type = "agreement"
+        elif is_satisfaction_scale:
+            positive_labels = satisfaction_positive
+            scale_type = "satisfaction"
+        else:
+            # No KPI for Oui/Non, categorical, profile, numeric, open-text or other non-scale questions.
+            return None
+
+        mask = frame["Réponse"].map(_normalize_label).isin(positive_labels)
         positive_n = int(frame.loc[mask, "N"].sum())
         total = int(frame["N"].sum())
-        if positive_n == 0 or total == 0:
+        if total == 0:
             return None
-        return {"percentage": positive_n / total * 100, "n": positive_n, "total": total}
+        return {"percentage": positive_n / total * 100, "n": positive_n, "total": total, "scale_type": scale_type}
+
 
     def _render_positive(summary):
         if not summary:
@@ -11692,16 +11715,12 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         pos_n = summary["n"]
         total_n = summary["total"]
         color = kpi_color_percentage(pct)
-        response_labels = {_normalize_label(x) for x in dist["Réponse"].astype(str).tolist()} if not dist.empty else set()
-        if "tout a fait d'accord" in response_labels or "d'accord" in response_labels:
+        if summary.get("scale_type") == "agreement":
             label = "Accord positif"
             subtitle = "D’accord + tout à fait d’accord"
-        elif any("satisf" in x for x in response_labels):
+        else:
             label = "Satisfaction positive"
             subtitle = "Satisfaisant + très satisfaisant"
-        else:
-            label = "Réponses positives"
-            subtitle = "Total des réponses positives"
         st.markdown(
             f"""
             <div style='
