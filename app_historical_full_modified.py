@@ -11824,11 +11824,17 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     if question_col not in df_original.columns and question_col not in original_filtered.columns:
         return
 
-    # Q7 only: blanks represent 0 emplois, not missing data.
+    # Q7 only: display blank responses as category 0, but keep them excluded from
+    # N valide and from the percentage denominator.
     q7_zero_imputation = bool(re.match(r"^\s*7(?:_|-)", str(question_col).strip(), flags=re.IGNORECASE))
+    q7_original_valid_n = None
+    q7_imputed_zero_n = 0
     if q7_zero_imputation and question_col in original_filtered.columns:
+        q7_original_series = original_filtered[question_col].map(_clean_value)
+        q7_original_valid_n = int(q7_original_series.notna().sum())
+        q7_imputed_zero_n = int(q7_original_series.isna().sum())
         original_filtered = original_filtered.copy()
-        original_filtered[question_col] = original_filtered[question_col].map(_clean_value).fillna("0")
+        original_filtered[question_col] = q7_original_series.fillna("0")
         df_original = original_filtered
 
     if coded_filter_data is not None:
@@ -11867,11 +11873,23 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
                     return str(value)
             dist["Réponse"] = dist["Réponse"].map(_q7_label)
             dist = dist.groupby("Réponse", as_index=False)["N"].sum()
-            dist["Pourcentage"] = dist["N"] / dist["N"].sum() * 100
-        valid_n = int(original_filtered[question_col].map(_clean_value).dropna().shape[0])
-        missing_n = int(total_n - valid_n)
-        missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
-        modalities_n = int(original_filtered[question_col].map(_clean_value).dropna().nunique())
+            # Category 0 remains visible, but has no valid-response percentage.
+            # All non-zero percentages use the ORIGINAL valid N denominator.
+            dist["Pourcentage"] = dist.apply(
+                lambda row: 0.0 if str(row["Réponse"]).strip() == "0"
+                else (row["N"] / q7_original_valid_n * 100 if q7_original_valid_n else 0.0),
+                axis=1
+            )
+            valid_n = int(q7_original_valid_n or 0)
+            missing_n = int(total_n - valid_n)
+            missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
+            # 0 is displayed but is not counted as a valid modality.
+            modalities_n = int((dist["Réponse"].astype(str).str.strip() != "0").sum())
+        else:
+            valid_n = int(original_filtered[question_col].map(_clean_value).dropna().shape[0])
+            missing_n = int(total_n - valid_n)
+            missing_pct = missing_n / total_n * 100 if total_n > 0 else np.nan
+            modalities_n = int(original_filtered[question_col].map(_clean_value).dropna().nunique())
         base_label = "Base filtrée"
         base_subtitle = "Répondants sélectionnés"
         base_n = int(total_n)
