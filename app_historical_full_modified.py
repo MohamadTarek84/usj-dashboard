@@ -11031,10 +11031,10 @@ GRADUATES_ONE_YEAR_FILENAME = "Diplômés un an.xlsx"
 
 GRADUATES_ONE_YEAR_SECTIONS = [
     "Situation actuelle",
-    "I- Évaluation du parcours des études à l’USJ",
+    "I- Evaluation du parcours des études à l’USJ",
     "II- Emploi",
     "III- Satisfaction dans l’emploi et adéquation emploi-formation",
-    "IV- Diplômés à la recherche d’emploi et diplômés inactifs",
+    "IV- Les diplômés à la recherche d’emploi (chômeurs) et les diplômés inactifs",
     "V- Perspectives et formations professionnelles",
     "VI- Service de l’insertion professionnelle de l’USJ",
     "VII- Appartenance à la communauté de l’USJ",
@@ -11106,13 +11106,13 @@ def graduates_question_section(column_name):
     if q == 1:
         return "Situation actuelle"
     if 2 <= q <= 6:
-        return "I- Évaluation du parcours des études à l’USJ"
+        return "I- Evaluation du parcours des études à l’USJ"
     if 7 <= q <= 20:
         return "II- Emploi"
     if 21 <= q <= 23:
         return "III- Satisfaction dans l’emploi et adéquation emploi-formation"
     if 24 <= q <= 29:
-        return "IV- Diplômés à la recherche d’emploi et diplômés inactifs"
+        return "IV- Les diplômés à la recherche d’emploi (chômeurs) et les diplômés inactifs"
     if 30 <= q <= 34:
         return "V- Perspectives et formations professionnelles"
     if 35 <= q <= 37:
@@ -11535,109 +11535,78 @@ def graduates_yes_pct(data, prefixes):
     return (yes/n*100 if n else None),yes,n
 
 
-def graduates_overview_page(data, selected_sheet, question_columns, section_map):
-    section_header("Vue générale des indicateurs","Synthèse dynamique des principaux résultats de l’enquête Diplômés un an, promotion 2024.")
-    employed_pct,employed_n,_=graduates_yes_pct(data,["1_b-"])
-    study_pct,study_n,_=graduates_yes_pct(data,["1_a-"])
-    satisfied_pct,satisfied_n,_=graduates_yes_pct(data,["2a_","2a-"])
-    recommend_pct,recommend_n,_=graduates_yes_pct(data,["4_","4-"])
+def graduates_render_section_header(title, subtitle=""):
+    st.markdown(f"""
+    <div style='background:linear-gradient(135deg,#F7F9FC 0%,#EEF4FF 100%);border:1px solid #DDE5F0;border-left:8px solid {USJ_BLUE};border-radius:20px;padding:20px 22px;margin:30px 0 15px 0;box-shadow:0 6px 18px rgba(0,27,117,0.07);font-family:Candara,Arial,sans-serif;'>
+      <div style='font-size:23px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>{html_escape(title)}</div>
+      <div style='font-size:14px;color:#5F6B7A;margin-top:8px;'>{html_escape(subtitle)}</div>
+    </div>""",unsafe_allow_html=True)
 
-    c1,c2,c3,c4=st.columns(4)
-    with c1: insight_card("Répondants",f"{len(data):,}","Base filtrée",USJ_BLUE)
-    with c2: insight_card("En emploi / stage",f"{employed_pct:.1f}%" if employed_pct is not None else "—",f"n = {employed_n:,}",USJ_GREEN)
-    with c3: insight_card("En études",f"{study_pct:.1f}%" if study_pct is not None else "—",f"n = {study_n:,}",USJ_GOLD)
-    with c4: insight_card("Recommandation USJ",f"{recommend_pct:.1f}%" if recommend_pct is not None else "—",f"n = {recommend_n:,}",USJ_RED)
 
-    summary_box("""Cette page donne une première lecture du devenir de la promotion 2024 : situation actuelle, satisfaction d’être diplômé de l’USJ, recommandation, emploi et poursuite d’études. Les graphiques utilisent directement les réponses du fichier <b>Diplômés un an.xlsx</b>.""",color=USJ_BLUE,background="#F7F9FC")
-
-    # Current situation: Q1 multi-response options.
-    situation=[]
-    for col in data.columns:
-        if re.match(r"^1_(?:a|b|c|d|e|f|autres)-",str(col).strip()):
-            valid=graduates_clean_series(data[col]).dropna()
-            yes=int(valid.map(lambda x:_graduates_normalize(x).startswith("oui")).sum())
-            label=str(col).split(":",1)[-1].strip()
-            situation.append({"Situation":label,"Pourcentage":yes/len(data)*100,"N":yes})
-    if situation:
-        sit=pd.DataFrame(situation).sort_values("Pourcentage",ascending=True)
-        fig=px.bar(sit,x="Pourcentage",y="Situation",orientation="h",text="Pourcentage",color="Pourcentage",color_continuous_scale=[[0,"#EAF2FF"],[0.5,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["N"],title="Situation actuelle des diplômés")
-        fig.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>%{x:.1f}%<br>n = %{customdata[0]}<extra></extra>")
-        fig.update_layout(coloraxis_showscale=False,xaxis_title="Pourcentage des répondants",yaxis_title="",margin=dict(l=330,r=80,t=80,b=50))
-        fig.update_xaxes(showgrid=False,ticksuffix="%",range=[0,min(100,max(10,float(sit.Pourcentage.max())*1.15))]); fig.update_yaxes(showgrid=False,automargin=True)
-        theme_layout(fig,height=max(430,48*len(sit)+130),showlegend=False)
-        st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="graduates_current_situation")
-
-    # Core institutional indicators in one figure.
-    indicators=[]
-    for label,prefixes in [("Satisfait d’être diplômé de l’USJ",["2a_","2a-"]),("Satisfait de l’expérience académique",["2b-","2b_"]),("Choisirait le même champ disciplinaire",["3_","3-"]),("Recommanderait l’USJ",["4_","4-"])]:
-        pct,n,base=graduates_yes_pct(data,prefixes)
-        if pct is not None: indicators.append({"Indicateur":label,"Pourcentage":pct,"N":n,"Base":base})
-    if indicators:
-        ind=pd.DataFrame(indicators).sort_values("Pourcentage",ascending=True)
-        fig2=px.bar(ind,x="Pourcentage",y="Indicateur",orientation="h",text="Pourcentage",color="Pourcentage",color_continuous_scale=[[0,"#EAF2FF"],[0.5,"#7FA6D9"],[1,USJ_BLUE]],custom_data=["N","Base"],title="Indicateurs institutionnels clés")
-        fig2.update_traces(texttemplate="%{text:.1f}%",textposition="outside",hovertemplate="<b>%{y}</b><br>%{x:.1f}%<br>n = %{customdata[0]} / %{customdata[1]}<extra></extra>")
-        fig2.update_layout(coloraxis_showscale=False,xaxis_title="Pourcentage positif",yaxis_title="",margin=dict(l=330,r=80,t=80,b=50))
-        fig2.update_xaxes(showgrid=False,ticksuffix="%",range=[0,105]); fig2.update_yaxes(showgrid=False,automargin=True)
-        theme_layout(fig2,height=460,showlegend=False)
-        st.plotly_chart(fig2,use_container_width=True,config={"displayModeBar":False},key="graduates_core_indicators")
-
-def graduates_all_questions_page(data, question_columns):
+def graduates_all_questions_page(data, question_columns, section_map):
     section_header(
         "Résultats descriptifs de toutes les questions",
-        "Présentation descriptive question par question, dans l’ordre des variables du fichier Excel."
+        "Présentation question par question, dans l’ordre exact du questionnaire Diplômés 2024."
     )
     summary_box(
         """
-        Chaque bloc reprend la présentation institutionnelle utilisée dans Étudiants sortants : titre de la question,
-        base valide, données manquantes, graphique en pourcentage et effectifs. Les questions conditionnelles seront ajustées ultérieurement.
+        Cette page suit le questionnaire de manière continue : situation actuelle, neuf sections officielles,
+        sous-parties emploi actuel / dernier emploi et premier emploi, matrices, questions fermées et questions ouvertes.
+        Aucun KPI supplémentaire n’est ajouté. Les questions conditionnelles seront traitées ultérieurement.
         """,
         color=USJ_BLUE,
         background="#F7F9FC"
     )
-    for idx,col in enumerate(question_columns,start=1):
-        graduates_render_distribution(data,col,f"grad_all_{idx}")
-
+    section_subtitles={
+        "Situation actuelle":"Bloc de routage placé avant les sections numérotées du questionnaire.",
+        "I- Evaluation du parcours des études à l’USJ":"Satisfaction, recommandation, techniques de recherche d’emploi et compétences développées.",
+        "II- Emploi":"Questions destinées aux diplômés qui travaillent actuellement ou ont occupé un emploi.",
+        "III- Satisfaction dans l’emploi et adéquation emploi-formation":"Satisfaction au travail, contribution du diplôme et adéquation avec la formation.",
+        "IV- Les diplômés à la recherche d’emploi (chômeurs) et les diplômés inactifs":"Inactivité, recherche d’emploi, disponibilité, obstacles et démarches.",
+        "V- Perspectives et formations professionnelles":"Perspectives à trois ans, mobilité, formation continue et stage post-diplôme.",
+        "VI- Service de l’insertion professionnelle de l’USJ":"Contact avec le service, offres de stage/emploi, Job Fair et workshops.",
+        "VII- Appartenance à la communauté de l’USJ":"Sentiment d’appartenance, Alumni USJ, réseaux, associations et participation à la vie USJ.",
+        "VIII- Mieux vous connaître":"Résidence, mobilité, poursuite d’études, publications et situation personnelle.",
+        "IX- Propositions et commentaires":"Participation QS et suggestions ouvertes."
+    }
+    for section in GRADUATES_ONE_YEAR_SECTIONS:
+        cols=section_map.get(section,[])
+        if not cols: continue
+        graduates_render_section_header(section,section_subtitles.get(section,""))
+        if section=="II- Emploi":
+            current=[c for c in cols if graduates_extract_question_number(c) is not None and graduates_extract_question_number(c)<=13]
+            first=[c for c in cols if graduates_extract_question_number(c) is not None and 14<=graduates_extract_question_number(c)<=20]
+            for subtitle,subcols in [("A- Emploi actuel ou dernier emploi",current),("B- Premier emploi",first)]:
+                if subcols:
+                    st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
+                    for idx,col in enumerate(subcols,start=1): graduates_render_distribution(data,col,f"grad_all_{section}_{subtitle}_{idx}")
+        else:
+            for idx,col in enumerate(cols,start=1):
+                graduates_render_distribution(data,col,f"grad_all_{section}_{idx}")
 
 def graduates_sections_page(data, section_map):
     section_header(
         "Résultats descriptifs par section",
-        "Analyse structurée selon l’ordre et les grands chapitres du questionnaire Diplômés 2024."
+        "Présentation des questions selon les sections officielles du questionnaire Diplômés 2024."
     )
-    available=[s for s in GRADUATES_ONE_YEAR_SECTIONS if section_map[s]]
+    available=[section for section in GRADUATES_ONE_YEAR_SECTIONS if section_map.get(section)]
     selected=st.selectbox("Choisir une section du questionnaire",available,key="graduates_section_page_selector")
     cols=section_map[selected]
-    c1,c2,c3=st.columns(3)
-    with c1: insight_card("Section",selected,"Chapitre du questionnaire",USJ_BLUE)
-    with c2: insight_card("Questions",len(cols),"Variables détectées",USJ_GOLD)
-    with c3: insight_card("Répondants",len(data),"Base filtrée",USJ_GREEN)
-    summary_box(f"La section <b>{html_escape(selected)}</b> contient <b>{len(cols)}</b> variable(s) présentée(s) ci-dessous.",color=USJ_BLUE,background="#F7F9FC")
-    for idx,col in enumerate(cols,start=1):
-        graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{idx}")
-
-
-def graduates_report_page(data, question_columns, section_map):
-    section_header(
-        "Rapport synthétique imprimable",
-        "Résumé institutionnel des principaux résultats descriptifs de l’enquête Diplômés un an."
+    summary_box(
+        f"La section <b>{html_escape(selected)}</b> contient <b>{len(cols)}</b> variable(s) affichée(s) ci-dessous dans l’ordre du questionnaire.",
+        color=USJ_BLUE,background="#F7F9FC"
     )
-    c1,c2,c3=st.columns(3)
-    with c1: insight_card("Répondants",len(data),"Base filtrée",USJ_BLUE)
-    with c2: insight_card("Questions",len(question_columns),"Variables analysées",USJ_RED)
-    with c3: insight_card("Promotion","2024","12 à 15 mois après",USJ_GOLD)
-    for sec in GRADUATES_ONE_YEAR_SECTIONS:
-        cols=section_map[sec]
-        if not cols: continue
-        st.markdown(f"### {sec}")
-        report=[]
-        for col in cols:
-            valid=graduates_clean_series(data[col]).dropna()
-            if valid.empty: continue
-            top=valid.value_counts().index[0]
-            pct=valid.value_counts(normalize=True).iloc[0]*100
-            report.append({"Question":col,"N valide":len(valid),"Réponse la plus fréquente":str(top),"Pourcentage":f"{pct:.2f}%"})
-        if report:
-            st.dataframe(pd.DataFrame(report),use_container_width=True,hide_index=True)
-
+    if selected=="II- Emploi":
+        groups=[
+            ("A- Emploi actuel ou dernier emploi",[c for c in cols if graduates_extract_question_number(c) and graduates_extract_question_number(c)<=13]),
+            ("B- Premier emploi",[c for c in cols if graduates_extract_question_number(c) and 14<=graduates_extract_question_number(c)<=20])
+        ]
+        for subtitle,subcols in groups:
+            if not subcols: continue
+            st.markdown(f"<h3 style='color:{USJ_BLUE};font-family:Candara,Arial;margin:24px 0 10px 0;'>{subtitle}</h3>",unsafe_allow_html=True)
+            for idx,col in enumerate(subcols,start=1): graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{subtitle}_{idx}")
+    else:
+        for idx,col in enumerate(cols,start=1): graduates_render_distribution(data,col,f"grad_sec_{available.index(selected)}_{idx}")
 
 def render_graduates_one_year_module():
     if "graduates_dashboard_started" not in st.session_state:
@@ -11667,10 +11636,8 @@ def render_graduates_one_year_module():
     question_columns,section_map=graduates_build_section_map(data)
 
     pages=[
-        "Vue générale des indicateurs",
         "Résultats descriptifs de toutes les questions",
         "Résultats descriptifs par section",
-        "Rapport synthétique imprimable",
     ]
     page=st.sidebar.radio("Navigation",pages,key="graduates_navigation")
 
@@ -11684,10 +11651,8 @@ def render_graduates_one_year_module():
         """,unsafe_allow_html=True
     )
 
-    if page==pages[0]: graduates_overview_page(data,selected_sheet,question_columns,section_map)
-    elif page==pages[1]: graduates_all_questions_page(data,question_columns)
-    elif page==pages[2]: graduates_sections_page(data,section_map)
-    elif page==pages[3]: graduates_report_page(data,question_columns,section_map)
+    if page==pages[0]: graduates_all_questions_page(data,question_columns,section_map)
+    elif page==pages[1]: graduates_sections_page(data,section_map)
 
 
 if "selected_portal_app" not in st.session_state:
