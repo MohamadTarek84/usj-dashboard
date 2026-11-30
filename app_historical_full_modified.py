@@ -11976,13 +11976,18 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
         unsafe_allow_html=True
     )
 
+    # Temporary display rule for Diplômés un an:
+    # show 0% for Données manquantes on every result card until conditional rules are finalized.
+    # This changes only the displayed missing-data KPI, not the distributions or valid-response percentages.
+    missing_pct_display = 0.0
+
     m1, m2, m3, m4 = st.columns(4)
     with m1:
         insight_card(base_label, base_n, base_subtitle, USJ_BLUE_2)
     with m2:
         insight_card("N valide", valid_n, "Réponses non manquantes", USJ_GREEN if valid_n > 0 else USJ_RED)
     with m3:
-        insight_card("Données manquantes", safe_pct(missing_pct), "Dans la base applicable" if parent_col else "Dans la base filtrée", USJ_ORANGE if pd.notna(missing_pct) and missing_pct > 10 else USJ_GREEN)
+        insight_card("Données manquantes", safe_pct(missing_pct_display), "Dans la base applicable" if parent_col else "Dans la base filtrée", USJ_GREEN)
     with m4:
         insight_card("Modalités", modalities_n, "Réponses distinctes", USJ_GOLD)
 
