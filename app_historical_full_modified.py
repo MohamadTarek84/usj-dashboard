@@ -5076,10 +5076,10 @@ SURVEY_PORTAL_ITEMS = [
         "id": "graduates_one_year",
         "english": "One-Year Graduates",
         "french": "Diplômés un an",
-        "description_en": "Follow-up analytics for graduates one year after graduation.",
-        "description_fr": "Analyses de suivi des diplômés un an après l’obtention de leur diplôme.",
+        "description_en": "Graduate outcomes and professional pathways 12 to 15 months after graduation.",
+        "description_fr": "Devenir des diplômés et parcours professionnels 12 à 15 mois après l’obtention du diplôme.",
         "icon": "🎓",
-        "active": False,
+        "active": True,
     },
     {
         "id": "employers",
@@ -11022,6 +11022,321 @@ def render_strategic_plan_2027_module():
     gc.collect()
 
 
+
+# =====================================================
+# DIPLÔMÉS UN AN - descriptive dashboard (first version)
+# =====================================================
+
+GRADUATES_ONE_YEAR_FILENAME = "Diplômés un an.xlsx"
+
+GRADUATES_ONE_YEAR_SECTIONS = [
+    "Situation actuelle",
+    "I- Évaluation du parcours des études à l’USJ",
+    "II- Emploi",
+    "III- Satisfaction dans l’emploi et adéquation emploi-formation",
+    "IV- Diplômés à la recherche d’emploi et diplômés inactifs",
+    "V- Perspectives et formations professionnelles",
+    "VI- Service de l’insertion professionnelle de l’USJ",
+    "VII- Appartenance à la communauté de l’USJ",
+    "VIII- Mieux vous connaître",
+    "IX- Propositions et commentaires",
+]
+
+
+def _graduates_normalize(value):
+    import unicodedata
+    text = "" if value is None else str(value)
+    text = text.replace("\u00a0", " ").replace("’", "'")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def find_graduates_one_year_file():
+    """Find Diplômés un an.xlsx beside the app, with accent-tolerant matching."""
+    roots = [os.getcwd()]
+    try:
+        roots.append(os.path.dirname(os.path.abspath(__file__)))
+    except Exception:
+        pass
+    seen = set()
+    for root in roots:
+        root = os.path.abspath(root)
+        if root in seen or not os.path.isdir(root):
+            continue
+        seen.add(root)
+        exact = os.path.join(root, GRADUATES_ONE_YEAR_FILENAME)
+        if os.path.exists(exact):
+            return exact
+        for name in os.listdir(root):
+            if not name.lower().endswith((".xlsx", ".xls")):
+                continue
+            norm = _graduates_normalize(name)
+            if "diplome" in norm and "un an" in norm:
+                return os.path.join(root, name)
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def load_graduates_one_year_workbook(file_path, file_mtime, file_size):
+    """Load every non-empty worksheet while preserving workbook/column order."""
+    sheets = pd.read_excel(file_path, sheet_name=None, engine="openpyxl")
+    cleaned = {}
+    for sheet_name, frame in sheets.items():
+        if frame is None:
+            continue
+        frame = frame.copy()
+        frame.columns = [str(c).strip() for c in frame.columns]
+        frame = frame.dropna(axis=0, how="all").dropna(axis=1, how="all")
+        if not frame.empty:
+            cleaned[str(sheet_name)] = frame
+    return cleaned
+
+
+def graduates_question_section(column_name):
+    """Initial Word-order mapping. Conditional routing will be refined later."""
+    text = _graduates_normalize(column_name)
+
+    if any(k in text for k in [
+        "suggestion", "rayonnement international", "classement qs",
+        "sollicite pour repondre", "relation entre l'usj et ses anciens"
+    ]):
+        return "IX- Propositions et commentaires"
+
+    if any(k in text for k in [
+        "adresse e-mail professionnelle", "lieu de residence", "depuis combien de mois",
+        "raisons de depart", "intention d'y rester", "dans quelle universite",
+        "meme filiere", "niveau du diplome envisage", "motifs d'arret des etudes",
+        "publications", "vous etes :"
+    ]):
+        return "VIII- Mieux vous connaître"
+
+    if any(k in text for k in [
+        "sentiment d'appartenance", "alumni usj", "frequence consultez-vous le site",
+        "pages et comptes usj", "federation des associations des anciens",
+        "association des anciens", "club sportif", "choeur", "habitude de venir",
+        "performance de l'usj"
+    ]):
+        return "VII- Appartenance à la communauté de l’USJ"
+
+    if any(k in text for k in [
+        "service de l'insertion professionnelle", "propose un stage", "propose un emploi",
+        "job fair", "workshops", "recherche d'emploi", "competences en entretien",
+        "persona", "propre blog"
+    ]):
+        return "VI- Service de l’insertion professionnelle de l’USJ"
+
+    if any(k in text for k in [
+        "perspectives professionnelles", "hausse de mon salaire", "changer de pays",
+        "changement de metier", "progresser dans ma trajectoire", "probabilite d'etre recrute",
+        "formalites necessaires", "centre de formation professionnelle", "formation continue",
+        "themes de formation continue", "stage apres l'obtention", "recrute dans l'entreprise"
+    ]):
+        return "V- Perspectives et formations professionnelles"
+
+    if any(k in text for k in [
+        "raison de l'inactivite", "duree effective de recherche", "pret a rentrer en activite",
+        "derniere demarche", "obstacles a la recherche", "demarches pris pour trouver"
+    ]):
+        return "IV- Diplômés à la recherche d’emploi et diplômés inactifs"
+
+    if any(k in text for k in [
+        "dans votre emploi actuel", "missions a accomplir", "niveau de responsabilite",
+        "remuneration", "integration dans l'entreprise", "relation avec l'employeur",
+        "perspective de carriere", "reputation de l'usj m'a aide", "mon diplome m'a aide",
+        "adequation", "meilleure remuneration", "changement de statut",
+        "competences indispensables", "prendre des initiatives", "cours que vous auriez aime"
+    ]):
+        return "III- Satisfaction dans l’emploi et adéquation emploi-formation"
+
+    if any(k in text for k in [
+        "nombre d'emplois", "date de debut", "temps avez-vous attendu", "poste que vous occupez",
+        "institution, organisation ou entreprise", "categorie d'employeur", "statut professionnel",
+        "fonction / role", "travail a temps", "secteur d'activite", "internationalisation",
+        "taille de l'entreprise", "lieu de travail", "canaux d'acces", "revenu mensuel",
+        "arret de l'emploi", "premier emploi"
+    ]):
+        return "II- Emploi"
+
+    if any(k in text for k in [
+        "globalement satisfait", "diplome de l'usj", "experience academique",
+        "meme champ disciplinaire", "recommanderiez-vous", "techniques suivantes",
+        "presentation du cv", "recherche en ligne", "entretien d'embauche",
+        "etudes a l'usj ont permis", "competences numeriques", "travailler en equipe",
+        "analyse et de resolution", "reflexion independante", "communication ecrite",
+        "communication et presentation", "capacite de planification", "tout au long de la vie",
+        "competences entrepreneuriales"
+    ]):
+        return "I- Évaluation du parcours des études à l’USJ"
+
+    if any(k in text for k in ["actuellement vous etes", "situation actuelle", "en emploi / stage"]):
+        return "Situation actuelle"
+
+    return "Situation actuelle"
+
+
+def graduates_is_administrative(column_name):
+    text = _graduates_normalize(column_name)
+    return any(k == text or text.startswith(k + " ") for k in [
+        "matricule", "nom", "prenom", "email", "e-mail", "telephone", "timestamp",
+        "date de soumission", "faculte", "institut", "fac_inst", "cursus", "niveau",
+        "genre", "age", "annee", "year"
+    ])
+
+
+def graduates_clean_series(series):
+    out = series.copy()
+    out = out.map(lambda x: np.nan if pd.isna(x) or str(x).strip().lower() in {"", "nan", "none", "nat", "<na>"} else str(x).strip())
+    return out
+
+
+def graduates_render_distribution(data, column_name, key_prefix):
+    valid = graduates_clean_series(data[column_name]).dropna()
+    total_n = len(data)
+    valid_n = len(valid)
+    missing_n = total_n - valid_n
+
+    st.markdown(
+        f"""
+        <div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:6px solid {USJ_BLUE};border-radius:16px;padding:16px 18px;margin:17px 0 10px 0;'>
+            <div style='font-size:18px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>{html_escape(column_name)}</div>
+            <div style='font-size:13px;color:#667085;margin-top:6px;'>N valide = {valid_n:,} · Données manquantes = {missing_n:,}</div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    if valid_n == 0:
+        st.info("Aucune réponse valide pour cette question.")
+        return
+
+    numeric = pd.to_numeric(valid.str.replace(",", ".", regex=False), errors="coerce")
+    numeric_share = float(numeric.notna().mean()) if valid_n else 0
+    unique_n = int(valid.nunique())
+
+    if numeric_share >= 0.85 and unique_n > 12:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Moyenne", f"{numeric.mean():.2f}")
+        c2.metric("Médiane", f"{numeric.median():.2f}")
+        c3.metric("N valide", f"{valid_n:,}")
+        fig = px.histogram(numeric.dropna(), nbins=min(30, max(8, int(np.sqrt(valid_n)))), labels={"value": column_name}, color_discrete_sequence=[USJ_BLUE])
+        fig.update_layout(showlegend=False, xaxis_title=column_name, yaxis_title="Effectif", margin=dict(l=30, r=30, t=25, b=55))
+        fig.update_xaxes(showgrid=False)
+        fig.update_yaxes(showgrid=False)
+        theme_layout(fig, height=380, showlegend=False)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=f"{key_prefix}_hist")
+        return
+
+    counts = valid.value_counts().reset_index()
+    counts.columns = ["Réponse", "N"]
+    counts["Pourcentage"] = counts["N"] / valid_n * 100
+
+    if unique_n <= 30:
+        chart = counts.sort_values("Pourcentage", ascending=True).copy()
+        fig = px.bar(chart, x="Pourcentage", y="Réponse", orientation="h", text="Pourcentage", color="Pourcentage", color_continuous_scale=[[0, "#EAF2FF"], [0.55, "#7FA6D9"], [1, USJ_BLUE]], custom_data=["N"])
+        fig.update_traces(texttemplate="%{text:.2f}%", textposition="outside", cliponaxis=False, hovertemplate="<b>%{y}</b><br>%{x:.2f}%<br>n = %{customdata[0]}<extra></extra>")
+        fig.update_layout(coloraxis_showscale=False, xaxis_title="Pourcentage des réponses valides", yaxis_title="", margin=dict(l=330, r=80, t=25, b=50))
+        max_pct = float(chart["Pourcentage"].max())
+        fig.update_xaxes(range=[0, min(100, max(10, max_pct * 1.15))], ticksuffix="%", showgrid=False)
+        fig.update_yaxes(showgrid=False, automargin=True)
+        theme_layout(fig, height=max(380, 38 * len(chart) + 100), showlegend=False)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=f"{key_prefix}_bar")
+    else:
+        display = counts.head(30).copy()
+        display["Pourcentage"] = display["Pourcentage"].map(lambda x: f"{x:.2f}%")
+        st.dataframe(display, use_container_width=True, hide_index=True)
+        if unique_n > 30:
+            st.caption(f"Les 30 réponses les plus fréquentes sont affichées sur {unique_n} réponses distinctes.")
+
+
+def render_graduates_one_year_module():
+    file_path = find_graduates_one_year_file()
+
+    top_left, top_right = st.columns([1, 5])
+    with top_left:
+        if st.button("← Portail", key="graduates_back_to_portal", use_container_width=True):
+            st.session_state["selected_portal_app"] = None
+            st.session_state["dashboard_started"] = False
+            st.rerun()
+    with top_right:
+        st.markdown(
+            f"""
+            <div style='background:linear-gradient(135deg,{USJ_BLUE} 0%,{USJ_BLUE_2} 100%);color:white;border-radius:20px;padding:22px 26px;margin-bottom:16px;'>
+                <div style='font-size:13px;font-weight:900;letter-spacing:1.2px;color:#E6EAFF;'>ENQUÊTE DIPLÔMÉS 2024</div>
+                <div style='font-size:29px;font-weight:900;margin-top:5px;'>Diplômés un an</div>
+                <div style='font-size:15px;margin-top:7px;color:#F1F3FF;'>Résultats descriptifs 12 à 15 mois après l’obtention du diplôme</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    if file_path is None:
+        st.error("Le fichier « Diplômés un an.xlsx » est introuvable. Placez-le dans le même dossier que l’application Python.")
+        st.stop()
+
+    stat = os.stat(file_path)
+    try:
+        sheets = load_graduates_one_year_workbook(file_path, stat.st_mtime, stat.st_size)
+    except Exception as exc:
+        st.error(f"Impossible de lire « {os.path.basename(file_path)} » : {exc}")
+        st.stop()
+
+    if not sheets:
+        st.warning("Le classeur ne contient aucune feuille exploitable.")
+        st.stop()
+
+    sheet_names = list(sheets.keys())
+    selected_sheet = st.sidebar.selectbox("Feuille Excel", sheet_names, key="graduates_sheet_selector") if len(sheet_names) > 1 else sheet_names[0]
+    data = sheets[selected_sheet].copy()
+
+    # Initial filters. More conditional filters will be added in the next iteration.
+    st.sidebar.markdown("### Filtres – Diplômés un an")
+    filter_candidates = []
+    for col in data.columns:
+        norm = _graduates_normalize(col)
+        if any(k in norm for k in ["genre", "faculte", "institut", "campus", "niveau", "cursus", "promotion", "annee"]):
+            values = graduates_clean_series(data[col]).dropna().unique().tolist()
+            if 1 < len(values) <= 80:
+                filter_candidates.append(col)
+    for col in filter_candidates[:6]:
+        options = sorted(graduates_clean_series(data[col]).dropna().astype(str).unique().tolist())
+        selected = st.sidebar.multiselect(col, options, key=f"grad_filter_{re.sub(r'[^A-Za-z0-9]+','_',col)}")
+        if selected:
+            data = data[graduates_clean_series(data[col]).astype(str).isin(selected)]
+
+    question_columns = [c for c in data.columns if not graduates_is_administrative(c)]
+    section_map = {section: [] for section in GRADUATES_ONE_YEAR_SECTIONS}
+    for col in question_columns:
+        section_map[graduates_question_section(col)].append(col)
+
+    sections_available = [s for s in GRADUATES_ONE_YEAR_SECTIONS if section_map[s]]
+    selected_section = st.sidebar.radio("Section du questionnaire", ["Vue générale"] + sections_available, key="graduates_section_selector")
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Répondants", f"{len(data):,}")
+    c2.metric("Questions détectées", f"{len(question_columns):,}")
+    c3.metric("Sections disponibles", f"{len(sections_available):,}")
+    c4.metric("Feuille", selected_sheet)
+
+    if selected_section == "Vue générale":
+        st.markdown("### Organisation du questionnaire")
+        overview_rows = [{"Section": sec, "Questions détectées": len(section_map[sec])} for sec in sections_available]
+        overview = pd.DataFrame(overview_rows)
+        fig = px.bar(overview, x="Questions détectées", y="Section", orientation="h", text="Questions détectées", color="Questions détectées", color_continuous_scale=[[0, "#EAF2FF"], [1, USJ_BLUE]])
+        fig.update_layout(coloraxis_showscale=False, xaxis_title="Nombre de variables", yaxis_title="", margin=dict(l=360, r=50, t=30, b=50))
+        fig.update_xaxes(showgrid=False)
+        fig.update_yaxes(showgrid=False, categoryorder="array", categoryarray=overview["Section"].tolist()[::-1])
+        theme_layout(fig, height=max(470, len(overview) * 55 + 130), showlegend=False)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key="graduates_sections_overview")
+        st.info("Cette première version respecte l’ordre du questionnaire et présente les résultats descriptifs. Les règles détaillées des questions conditionnelles seront ajoutées lors de la prochaine étape.")
+        return
+
+    st.markdown(f"## {selected_section}")
+    section_columns = section_map[selected_section]
+    st.caption(f"{len(section_columns)} variable(s) détectée(s), affichée(s) dans l’ordre du fichier Excel.")
+    for idx, col in enumerate(section_columns, start=1):
+        graduates_render_distribution(data, col, f"grad_{sections_available.index(selected_section)}_{idx}_{abs(hash(col))}")
+
 if "selected_portal_app" not in st.session_state:
     st.session_state["selected_portal_app"] = None
 
@@ -11035,6 +11350,10 @@ if "selected_factbook_section" not in st.session_state:
 # Exit Survey introduction and from the analytical dashboard pages.
 if st.session_state["selected_portal_app"] is None:
     render_survey_portal()
+    st.stop()
+
+if st.session_state["selected_portal_app"] == "graduates_one_year":
+    render_graduates_one_year_module()
     st.stop()
 
 if st.session_state["selected_portal_app"] == "factbook":
