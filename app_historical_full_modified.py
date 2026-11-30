@@ -11688,8 +11688,40 @@ def render_graduates_exit_style_single_result(question_label, question_col, orig
     def _render_positive(summary):
         if not summary:
             return
+        pct = summary["percentage"]
+        pos_n = summary["n"]
+        total_n = summary["total"]
+        color = kpi_color_percentage(pct)
+        response_labels = {_normalize_label(x) for x in dist["Réponse"].astype(str).tolist()} if not dist.empty else set()
+        if "tout a fait d'accord" in response_labels or "d'accord" in response_labels:
+            label = "Accord positif"
+            subtitle = "D’accord + tout à fait d’accord"
+        elif any("satisf" in x for x in response_labels):
+            label = "Satisfaction positive"
+            subtitle = "Satisfaisant + très satisfaisant"
+        else:
+            label = "Réponses positives"
+            subtitle = "Total des réponses positives"
         st.markdown(
-            f"""<div style='background:linear-gradient(135deg,#F7F9FC,#EEF4FF);border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:16px 18px;margin-bottom:14px;font-family:Candara,Arial;'><div style='font-size:13px;font-weight:900;color:#667085;'>INDICATEUR POSITIF</div><div style='font-size:30px;font-weight:900;color:{USJ_BLUE};margin-top:5px;'>{summary['percentage']:.2f}%</div><div style='font-size:13px;color:#667085;'>n = {summary['n']:,} sur {summary['total']:,}</div></div>""",
+            f"""
+            <div style='
+                background:linear-gradient(135deg, #FFFFFF 0%, #F7F9FC 100%);
+                border:1px solid #DDE5F0;
+                border-left:8px solid {color};
+                border-radius:20px;
+                padding:18px 20px;
+                margin:0 0 14px 0;
+                box-shadow:0 6px 18px rgba(0,0,0,0.06);
+                font-family:Candara, Arial, sans-serif;
+            '>
+                <div style='font-size:14px;font-weight:900;color:{USJ_TEXT};margin-bottom:6px;'>{html_escape(label)}</div>
+                <div style='display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;'>
+                    <div style='font-size:38px;font-weight:900;color:{color};line-height:1;'>{safe_pct(pct)}</div>
+                    <div style='font-size:18px;font-weight:900;color:{USJ_BLUE};line-height:1.25;'>{int(pos_n):,} / {int(total_n):,}</div>
+                </div>
+                <div style='font-size:13px;color:#667085;margin-top:8px;'>{html_escape(subtitle)}</div>
+            </div>
+            """.replace(",", " "),
             unsafe_allow_html=True
         )
     if question_col not in df_original.columns and question_col not in original_filtered.columns:
