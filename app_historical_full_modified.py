@@ -16385,8 +16385,8 @@ def render_q14_workshops_positive_summary(original_data, coded_filter_data):
         fig = go.Figure()
         for pct_col, name, color, n_col in [
             ("A participé (%)", "A participé", USJ_BLUE, "N participants"),
-            ("Pas participé (%)", "Pas participé", "#B8C2CC", "N pas participé"),
-            ("Pas au courant (%)", "Pas au courant", "#D8DEE8", "N pas au courant"),
+            ("Pas participé (%)", "Pas participé", "#4F6FB5", "N pas participé"),
+            ("Pas au courant (%)", "Pas au courant", "#7892C8", "N pas au courant"),
         ]:
             fig.add_trace(go.Bar(y=summary["Workshop"], x=summary[pct_col], name=name, orientation="h", marker=dict(color=color), text=summary[pct_col].map(lambda v: f"{v:.1f}%"), textposition="inside", insidetextanchor="middle", cliponaxis=False, textfont=dict(family="Candara, Arial", size=15, color="white"), customdata=summary[[n_col,"N total"]].to_numpy(), hovertemplate=f"<b>%{{y}}</b><br>{name}: %{{x:.2f}}%<br>n=%{{customdata[0]}}<br>N=%{{customdata[1]}}<extra></extra>"))
         fig.update_layout(barmode="stack", title=dict(text="Participation aux workshops", font=dict(size=20,color=USJ_BLUE)), xaxis_title="Pourcentage", yaxis_title="", legend=dict(orientation="h",yanchor="bottom",y=1.02,xanchor="left",x=0,traceorder="normal",font=dict(size=14)), margin=dict(l=260,r=55,t=110,b=55), bargap=.28,font=dict(family="Candara, Arial",size=15,color=USJ_TEXT),uniformtext_minsize=12,uniformtext_mode="show")
