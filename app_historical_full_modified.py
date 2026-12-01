@@ -16363,7 +16363,18 @@ def render_q12_stage_employment_summary(original_data, coded_filter_data):
 
 
 def render_q14_workshops_positive_summary(original_data, coded_filter_data):
-    """Vue générale Q14 : Tout à fait + Plutôt oui, en deux couleurs dans une barre empilée."""
+    """Vue générale Q14 : participation et utilité pour les workshops 14_a à 14_i.
+
+    Participation :
+      - A participé = Tout à fait + Plutôt oui + Plutôt non + Pas du tout
+      - N’a pas participé = Pas participé + Pas au courant
+      - Dénominateur = les six modalités ci-dessus.
+
+    Utilité parmi les participants uniquement :
+      - Utile = Tout à fait + Plutôt oui
+      - Pas utile = Plutôt non + Pas du tout
+      - Dénominateur = participants uniquement; Pas participé et Pas au courant sont exclus.
+    """
     workshops = [
         ("14_a-", "Recherche d’emploi"),
         ("14_b-", "Compétences en entretien"),
@@ -16375,36 +16386,141 @@ def render_q14_workshops_positive_summary(original_data, coded_filter_data):
         ("14_h-", "Créer et gérer une persona publique sur les réseaux sociaux"),
         ("14_i-", "Créer votre propre blog"),
     ]
-    rows=[]
-    for prefix,label in workshops:
-        col=find_column_by_prefix(original_data.columns,[prefix])
-        if col is None: continue
-        responses,_,_,_=get_applicable_response_series(original_data,coded_filter_data,col)
-        valid=responses.dropna(); valid_n=int(len(valid))
-        if valid_n==0: continue
-        norm=valid.map(normalize_response_for_order)
-        tout=norm.eq("tout a fait")
-        plutot=norm.eq("plutot oui")
-        tout_n=int(tout.sum()); plutot_n=int(plutot.sum()); positive_n=tout_n+plutot_n
-        rows.append({"Workshop":label,"Tout à fait (%)":tout_n/valid_n*100,"Plutôt oui (%)":plutot_n/valid_n*100,"Total positif (%)":positive_n/valid_n*100,"N Tout à fait":tout_n,"N Plutôt oui":plutot_n,"N positif":positive_n,"N valide":valid_n})
-    summary=pd.DataFrame(rows)
+
+    participant_options = {"tout a fait", "plutot oui", "plutot non", "pas du tout"}
+    non_participant_options = {"pas participe", "pas au courant"}
+    useful_options = {"tout a fait", "plutot oui"}
+    not_useful_options = {"plutot non", "pas du tout"}
+    expected_options = participant_options | non_participant_options
+
+    rows = []
+    for prefix, label in workshops:
+        col = find_column_by_prefix(original_data.columns, [prefix])
+        if col is None:
+            continue
+
+        responses, _, _, _ = get_applicable_response_series(
+            original_data, coded_filter_data, col
+        )
+        valid = responses.dropna()
+        if valid.empty:
+            continue
+
+        norm = valid.map(normalize_response_for_order)
+        norm = norm[norm.isin(expected_options)]
+        total_n = int(len(norm))
+        if total_n == 0:
+            continue
+
+        participated_n = int(norm.isin(participant_options).sum())
+        non_participated_n = int(norm.isin(non_participant_options).sum())
+
+        participant_responses = norm[norm.isin(participant_options)]
+        participant_n = int(len(participant_responses))
+        useful_n = int(participant_responses.isin(useful_options).sum())
+        not_useful_n = int(participant_responses.isin(not_useful_options).sum())
+
+        rows.append({
+            "Workshop": label,
+            "A participé (%)": participated_n / total_n * 100,
+            "N’a pas participé (%)": non_participated_n / total_n * 100,
+            "Utile parmi participants (%)": useful_n / participant_n * 100 if participant_n else 0.0,
+            "Pas utile parmi participants (%)": not_useful_n / participant_n * 100 if participant_n else 0.0,
+            "N total": total_n,
+            "N participants": participated_n,
+            "N non-participants": non_participated_n,
+            "N utile": useful_n,
+            "N pas utile": not_useful_n,
+        })
+
+    summary = pd.DataFrame(rows)
     if summary.empty:
-        st.warning("Aucune donnée exploitable n’a été détectée pour les workshops de la question 14."); return
-    summary=summary.sort_values("Total positif (%)",ascending=True).reset_index(drop=True)
-    st.markdown(f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:24px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);'><div style='font-size:14px;font-weight:800;color:#667085;margin-bottom:6px;'>Vue générale</div><div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Avez-vous participé aux workshops organisés par le Service ? Si oui, dans quelle mesure les avez-vous trouvés utiles ?</div><div style='font-size:14px;color:#667085;margin-top:8px;'>Chaque barre présente <b>Tout à fait</b> et <b>Plutôt oui</b>. Le total affiché à droite correspond à la somme de ces deux réponses positives.</div></div>""",unsafe_allow_html=True)
-    fig=go.Figure()
-    fig.add_trace(go.Bar(y=summary["Workshop"],x=summary["Tout à fait (%)"],name="Tout à fait",orientation="h",marker=dict(color=USJ_BLUE),customdata=summary[["N Tout à fait","N valide"]].to_numpy(),hovertemplate="<b>%{y}</b><br>Tout à fait : %{x:.2f}%<br>n = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"))
-    fig.add_trace(go.Bar(y=summary["Workshop"],x=summary["Plutôt oui (%)"],name="Plutôt oui",orientation="h",marker=dict(color="#86A9D8"),customdata=summary[["N Plutôt oui","N valide"]].to_numpy(),hovertemplate="<b>%{y}</b><br>Plutôt oui : %{x:.2f}%<br>n = %{customdata[0]}<br>N valide = %{customdata[1]}<extra></extra>"))
-    for _,row in summary.iterrows():
-        fig.add_annotation(x=float(row["Total positif (%)"]),y=row["Workshop"],text=f"<b>{row['Total positif (%)']:.2f}%</b>  <b>(n = {int(row['N positif'])})</b>",showarrow=False,xanchor="left",xshift=8,font=dict(family="Candara, Arial",size=15,color=USJ_BLUE),align="left")
-    fig.update_layout(barmode="stack",title="Utilité positive des workshops : Tout à fait + Plutôt oui",xaxis_title="Pourcentage des réponses valides",yaxis_title="",legend=dict(orientation="h",yanchor="bottom",y=1.02,xanchor="left",x=0,font=dict(size=13)),margin=dict(l=420,r=180,t=110,b=55))
-    max_pct=float(summary["Total positif (%)"].max()); x_axis_max=min(100.0,max_pct*1.16)
-    fig.update_xaxes(range=[0,x_axis_max],ticksuffix="%",showgrid=False,zeroline=False); fig.update_yaxes(automargin=True)
-    theme_layout(fig,height=max(580,52*len(summary)+175),showlegend=True)
+        st.warning("Aucune donnée exploitable n’a été détectée pour les workshops de la question 14.")
+        return
+
+    # Conserver l’ordre 14_a à 14_i dans la figure.
+    summary["Workshop"] = pd.Categorical(
+        summary["Workshop"],
+        categories=[label for _, label in workshops],
+        ordered=True,
+    )
+    summary = summary.sort_values("Workshop", ascending=False).reset_index(drop=True)
+
+    st.markdown(
+        f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:24px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);'>
+        <div style='font-size:14px;font-weight:800;color:#667085;margin-bottom:6px;'>Vue générale</div>
+        <div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Participation et utilité des workshops organisés par le Service</div>
+        <div style='font-size:14px;color:#667085;margin-top:8px;'>
+        <b>Participation :</b> calculée sur les six modalités valides. <b>Utilité :</b> calculée uniquement parmi les participants; « Pas participé » et « Pas au courant » sont exclus du dénominateur.
+        </div></div>""",
+        unsafe_allow_html=True,
+    )
+
+    fig = go.Figure()
+    traces = [
+        ("A participé (%)", "A participé", USJ_BLUE, "N participants", "N total"),
+        ("N’a pas participé (%)", "N’a pas participé", "#B8C2CC", "N non-participants", "N total"),
+        ("Utile parmi participants (%)", "Utile (parmi participants)", USJ_GREEN, "N utile", "N participants"),
+        ("Pas utile parmi participants (%)", "Pas utile (parmi participants)", "#D96C75", "N pas utile", "N participants"),
+    ]
+
+    for pct_col, trace_name, color, n_col, denominator_col in traces:
+        fig.add_trace(
+            go.Bar(
+                y=summary["Workshop"],
+                x=summary[pct_col],
+                name=trace_name,
+                orientation="h",
+                marker=dict(color=color),
+                text=summary[pct_col].map(lambda value: f"{value:.1f}%"),
+                textposition="outside",
+                cliponaxis=False,
+                customdata=summary[[n_col, denominator_col]].to_numpy(),
+                hovertemplate=(
+                    "<b>%{y}</b><br>" + trace_name + ": %{x:.2f}%"
+                    + "<br>n = %{customdata[0]}"
+                    + "<br>Dénominateur = %{customdata[1]}<extra></extra>"
+                ),
+            )
+        )
+
+    fig.update_layout(
+        barmode="group",
+        title="Q14 - Participation et utilité des workshops",
+        xaxis_title="Pourcentage",
+        yaxis_title="",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            font=dict(size=12),
+        ),
+        margin=dict(l=420, r=90, t=120, b=55),
+        bargap=0.25,
+        bargroupgap=0.08,
+        uniformtext_minsize=11,
+        uniformtext_mode="hide",
+    )
+    fig.update_xaxes(
+        range=[0, 108],
+        ticksuffix="%",
+        dtick=20,
+        showgrid=False,
+        zeroline=False,
+    )
+    fig.update_yaxes(automargin=True, showgrid=False)
+    theme_layout(fig, height=max(700, 76 * len(summary) + 190), showlegend=True)
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(showgrid=False)
 
-    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key="q14_workshops_positive_summary")
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"displayModeBar": False},
+        key="q14_workshops_participation_utility_summary",
+    )
 
 
 def page_all_questions_results():
