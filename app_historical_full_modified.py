@@ -16056,7 +16056,7 @@ def render_q28_services_positive_summary(original_data, coded_filter_data):
         part["Pourcentage"] = part["Pourcentage"].fillna(0.0)
         part["N"] = part["N"].fillna(0).astype(int)
         part["N valide"] = part["N valide"].fillna(0).astype(int)
-        text_values = [f"{pct:.1f}%" if pct >= 6 else "" for pct in part["Pourcentage"]]
+        text_values = [f"{pct:.1f}%" if pct > 0 else "" for pct in part["Pourcentage"]]
         color = response_colors[response]
         fig.add_trace(go.Bar(
             y=part["Service"],
@@ -16092,8 +16092,8 @@ def render_q28_services_positive_summary(original_data, coded_filter_data):
             font=dict(family="Candara, Arial", size=13),
         ),
         margin=dict(l=390, r=70, t=120, b=55),
-        uniformtext_minsize=11,
-        uniformtext_mode="hide",
+        uniformtext_minsize=13,
+        uniformtext_mode="show",
         font=dict(family="Candara, Arial", color=USJ_TEXT),
     )
     fig.update_xaxes(range=[0, 100], ticksuffix="%", dtick=20, showgrid=False, zeroline=False)
