@@ -16449,78 +16449,74 @@ def render_q14_workshops_positive_summary(original_data, coded_filter_data):
     st.markdown(
         f"""<div style='background:#FFFFFF;border:1px solid #DDE5F0;border-left:7px solid {USJ_BLUE};border-radius:18px;padding:18px 20px;margin:24px 0 16px 0;box-shadow:0 5px 16px rgba(0,0,0,0.05);'>
         <div style='font-size:14px;font-weight:800;color:#667085;margin-bottom:6px;'>Vue générale</div>
-        <div style='font-size:22px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Participation et utilité des workshops organisés par le Service</div>
-        <div style='font-size:14px;color:#667085;margin-top:8px;'>
-        <b>Participation :</b> calculée sur les six modalités valides. <b>Utilité :</b> calculée uniquement parmi les participants; « Pas participé » et « Pas au courant » sont exclus du dénominateur.
+        <div style='font-size:24px;font-weight:900;color:{USJ_BLUE};line-height:1.35;'>Q14 - Participation et utilité des workshops</div>
+        <div style='font-size:15px;color:#667085;margin-top:8px;'>
+        À gauche : participation calculée sur les six modalités. À droite : utilité calculée uniquement parmi les participants; « Pas participé » et « Pas au courant » sont exclus.
         </div></div>""",
         unsafe_allow_html=True,
     )
 
-    fig = go.Figure()
-    traces = [
-        ("A participé (%)", "A participé", USJ_BLUE, "N participants", "N total"),
-        ("N’a pas participé (%)", "N’a pas participé", "#B8C2CC", "N non-participants", "N total"),
-        ("Utile parmi participants (%)", "Utile (parmi participants)", USJ_GREEN, "N utile", "N participants"),
-        ("Pas utile parmi participants (%)", "Pas utile (parmi participants)", "#D96C75", "N pas utile", "N participants"),
-    ]
+    left_col, right_col = st.columns(2, gap="large")
 
-    for pct_col, trace_name, color, n_col, denominator_col in traces:
-        fig.add_trace(
-            go.Bar(
-                y=summary["Workshop"],
-                x=summary[pct_col],
-                name=trace_name,
-                orientation="h",
-                marker=dict(color=color),
-                text=summary[pct_col].map(lambda value: f"{value:.1f}%"),
-                textposition="outside",
-                cliponaxis=False,
-                customdata=summary[[n_col, denominator_col]].to_numpy(),
-                hovertemplate=(
-                    "<b>%{y}</b><br>" + trace_name + ": %{x:.2f}%"
-                    + "<br>n = %{customdata[0]}"
-                    + "<br>Dénominateur = %{customdata[1]}<extra></extra>"
-                ),
-            )
+    with left_col:
+        fig_participation = go.Figure()
+        fig_participation.add_trace(go.Bar(
+            y=summary["Workshop"], x=summary["A participé (%)"], name="A participé",
+            orientation="h", marker=dict(color=USJ_BLUE),
+            text=summary["A participé (%)"].map(lambda v: f"{v:.1f}%"), textposition="outside", cliponaxis=False,
+            customdata=summary[["N participants", "N total"]].to_numpy(),
+            hovertemplate="<b>%{y}</b><br>A participé : %{x:.2f}%<br>n = %{customdata[0]}<br>Dénominateur = %{customdata[1]}<extra></extra>"
+        ))
+        fig_participation.add_trace(go.Bar(
+            y=summary["Workshop"], x=summary["N’a pas participé (%)"], name="N’a pas participé",
+            orientation="h", marker=dict(color="#B8C2CC"),
+            text=summary["N’a pas participé (%)"].map(lambda v: f"{v:.1f}%"), textposition="outside", cliponaxis=False,
+            customdata=summary[["N non-participants", "N total"]].to_numpy(),
+            hovertemplate="<b>%{y}</b><br>N’a pas participé : %{x:.2f}%<br>n = %{customdata[0]}<br>Dénominateur = %{customdata[1]}<extra></extra>"
+        ))
+        fig_participation.update_layout(
+            barmode="group", title=dict(text="Participation aux workshops", font=dict(size=20, color=USJ_BLUE)),
+            xaxis_title="Pourcentage", yaxis_title="",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=14)),
+            margin=dict(l=260, r=55, t=110, b=55), bargap=0.28, bargroupgap=0.08,
+            font=dict(family="Candara, Arial", size=15, color=USJ_TEXT)
         )
+        fig_participation.update_traces(textfont=dict(size=15, family="Candara, Arial"))
+        fig_participation.update_xaxes(range=[0,108], ticksuffix="%", dtick=20, showgrid=False, zeroline=False, tickfont=dict(size=14), title_font=dict(size=15))
+        fig_participation.update_yaxes(automargin=True, showgrid=False, tickfont=dict(size=14))
+        theme_layout(fig_participation, height=max(720, 74*len(summary)+180), showlegend=True)
+        fig_participation.update_xaxes(showgrid=False); fig_participation.update_yaxes(showgrid=False)
+        st.plotly_chart(fig_participation, use_container_width=True, config={"displayModeBar":False}, key="q14_workshops_participation_summary")
 
-    fig.update_layout(
-        barmode="group",
-        title="Q14 - Participation et utilité des workshops",
-        xaxis_title="Pourcentage",
-        yaxis_title="",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="left",
-            x=0,
-            font=dict(size=12),
-        ),
-        margin=dict(l=420, r=90, t=120, b=55),
-        bargap=0.25,
-        bargroupgap=0.08,
-        uniformtext_minsize=11,
-        uniformtext_mode="hide",
-    )
-    fig.update_xaxes(
-        range=[0, 108],
-        ticksuffix="%",
-        dtick=20,
-        showgrid=False,
-        zeroline=False,
-    )
-    fig.update_yaxes(automargin=True, showgrid=False)
-    theme_layout(fig, height=max(700, 76 * len(summary) + 190), showlegend=True)
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=False)
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True,
-        config={"displayModeBar": False},
-        key="q14_workshops_participation_utility_summary",
-    )
+    with right_col:
+        fig_utility = go.Figure()
+        fig_utility.add_trace(go.Bar(
+            y=summary["Workshop"], x=summary["Utile parmi participants (%)"], name="Utile",
+            orientation="h", marker=dict(color=USJ_GREEN),
+            text=summary["Utile parmi participants (%)"].map(lambda v: f"{v:.1f}%"), textposition="outside", cliponaxis=False,
+            customdata=summary[["N utile", "N participants"]].to_numpy(),
+            hovertemplate="<b>%{y}</b><br>Utile : %{x:.2f}%<br>n = %{customdata[0]}<br>Participants = %{customdata[1]}<extra></extra>"
+        ))
+        fig_utility.add_trace(go.Bar(
+            y=summary["Workshop"], x=summary["Pas utile parmi participants (%)"], name="Pas utile",
+            orientation="h", marker=dict(color="#D96C75"),
+            text=summary["Pas utile parmi participants (%)"].map(lambda v: f"{v:.1f}%"), textposition="outside", cliponaxis=False,
+            customdata=summary[["N pas utile", "N participants"]].to_numpy(),
+            hovertemplate="<b>%{y}</b><br>Pas utile : %{x:.2f}%<br>n = %{customdata[0]}<br>Participants = %{customdata[1]}<extra></extra>"
+        ))
+        fig_utility.update_layout(
+            barmode="group", title=dict(text="Utilité parmi les participants", font=dict(size=20, color=USJ_BLUE)),
+            xaxis_title="Pourcentage", yaxis_title="",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=14)),
+            margin=dict(l=260, r=55, t=110, b=55), bargap=0.28, bargroupgap=0.08,
+            font=dict(family="Candara, Arial", size=15, color=USJ_TEXT)
+        )
+        fig_utility.update_traces(textfont=dict(size=15, family="Candara, Arial"))
+        fig_utility.update_xaxes(range=[0,108], ticksuffix="%", dtick=20, showgrid=False, zeroline=False, tickfont=dict(size=14), title_font=dict(size=15))
+        fig_utility.update_yaxes(automargin=True, showgrid=False, tickfont=dict(size=14))
+        theme_layout(fig_utility, height=max(720, 74*len(summary)+180), showlegend=True)
+        fig_utility.update_xaxes(showgrid=False); fig_utility.update_yaxes(showgrid=False)
+        st.plotly_chart(fig_utility, use_container_width=True, config={"displayModeBar":False}, key="q14_workshops_utility_summary")
 
 
 def page_all_questions_results():
